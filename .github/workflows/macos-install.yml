@@ -31,8 +31,13 @@ jobs:
 
       # README.md's quick start runs `sudo starcm`, so starcm must be on
       # sudo's PATH. It installs dockutil from the example where it lives.
+      #
+      # Its `sudo starcm` keeps this PATH but not the environment the recording
+      # wrapper needs, so the wrapper is taken off PATH here: the real starcm
+      # runs, and this step's output isn't in the transcript.
       - name: Test the README quick start
         run: |
+          export PATH="$(printf %s "$PATH" | tr ':' '\n' | grep -v starcm-transcript | paste -sd: -)"
           sudo cp "$RUNNER_TEMP/bin/starcm" /usr/local/bin/starcm
           scrut test --work-directory examples/quickstart README.md
 
