@@ -67,3 +67,120 @@ hasn't notarized, it then fails).
 A [starcm_result](../common-functionality.md#starcm_result) whose `value` is
 the same `mac_signature` struct `check_mac_signature` returns, and whose
 `message` says why a reinstall was needed.
+
+## Examples
+
+The example that installs needs a real app, a Mac and the network, so it is
+shown here but not run in CI. [tests/integration/macos/install_app.md](../../tests/integration/macos/install_app.md)
+installs real signed apps in the macOS Install workflow. The refusals below
+run on Linux, macOS and Windows; where a check comes after the platform
+check, Linux and Windows fail with `install_app() only works on macOS`
+instead.
+
+### Install an app from its vendor
+
+With `sha256` the download is pinned to one build. Without it the URL is a
+floating "latest" and the signature is the only trust anchor. Running it
+again changes nothing once the installed app passes the signer check.
+
+```python
+# examples/install_app/install.star
+load("starcm", "install_app")
+
+# Ghostty 1.4.0 from its vendor. sha256 pins this exact build; signer says who
+# must have signed the app inside it. Both must hold.
+r = install_app(
+    "https://release.files.ghostty.org/1.4.0/Ghostty.dmg",
+    sha256 = "3a02075dbd24318d778426af41dee5507d53ecc4578ede96912ec9ce6d18d3e8",
+    signer = "Developer ID Application: Mitchell Hashimoto (24VZTF6M5V)",
+    label  = "Ghostty",
+)
+print("changed=%s" % r.changed)
+```
+
+### A signer is required
+
+Leaving `signer` out isn't an opt-out.
+
+These examples run in a scratch copy of
+[examples/install_app/](../../examples/install_app).
+
+```scrut
+$ cp -R "$TESTDIR/../../examples/install_app/." "$TMPDIR" && cd "$TMPDIR"
+```
+
+```python
+# examples/install_app/missing_signer.star
+load("starcm", "install_app")
+
+install_app("https://example.com/Agent.dmg", sha256 = "0" * 64, label = "Agent")
+```
+
+```scrut
+$ starcm missing_signer.star 2>&1
+Traceback (most recent call last):
+  missing_signer.star:3:12: in <toplevel>
+Error in install_app: install_app(label="Agent"): signer must name the certificate with its Team ID, e.g. "Developer ID Application: Example Corp (ABCDE12345)", not ""; to install unsigned software, pass require_signature = False and pin it with sha256
+[1]
+```
+
+### Opting out of the signature needs a pin
+
+```python
+# examples/install_app/opt_out_needs_pin.star
+load("starcm", "install_app")
+
+install_app("https://example.com/Agent.dmg", require_signature = False, label = "Agent")
+```
+
+```scrut
+$ starcm opt_out_needs_pin.star 2>&1
+Traceback (most recent call last):
+  opt_out_needs_pin.star:3:12: in <toplevel>
+Error in install_app: install_app\(label="Agent"\): (with require_signature = False, pass sha256 or signature so something is verified|install_app\(\) only works on macOS) (regex)
+[1]
+```
+
+### A signer and require_signature = False contradict
+
+```python
+# examples/install_app/signer_with_opt_out.star
+load("starcm", "install_app")
+
+install_app(
+    "https://example.com/Agent.dmg",
+    sha256 = "0" * 64,
+    signer = "Developer ID Application: Example Corp (ABCDE12345)",
+    require_signature = False,
+    label = "Agent",
+)
+```
+
+```scrut
+$ starcm signer_with_opt_out.star 2>&1
+Traceback (most recent call last):
+  signer_with_opt_out.star:3:12: in <toplevel>
+Error in install_app: install_app(label="Agent"): signer is set but require_signature is False
+[1]
+```
+
+### The URL must be https
+
+```python
+# examples/install_app/http_url.star
+load("starcm", "install_app")
+
+install_app(
+    "http://example.com/Agent.dmg",
+    signer = "Developer ID Application: Example Corp (ABCDE12345)",
+    label  = "Agent",
+)
+```
+
+```scrut
+$ starcm http_url.star 2>&1
+Traceback (most recent call last):
+  http_url.star:3:12: in <toplevel>
+Error in install_app: install_app\(label="Agent"\): (url must be https \(or s3\), not "http://example.com/Agent.dmg"|install_app\(\) only works on macOS) (regex)
+[1]
+```

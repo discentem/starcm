@@ -75,3 +75,18 @@ func callBool(t *testing.T, kw ...string) error {
 	_, err := base.NewModule(context.Background(), "install_app", appArgs, a).Call(nil, nil, kwargs)
 	return err
 }
+
+// docs/functions/install_app.md runs on Linux and Windows too. Its first and
+// third examples expect these errors there, so they must come before the
+// platform check; the others expect the platform error as an alternative.
+func TestOrderOfChecksOffMac(t *testing.T) {
+	assert.ErrorContains(t, call(t, "linux", "url", "https://e.com/A.dmg", "sha256", "ab"), "signer must name")
+	a := &appAction{executor: noExec{}, goos: "linux"}
+	_, err := base.NewModule(context.Background(), "install_app", appArgs, a).Call(nil, nil, []starlark.Tuple{
+		{starlark.String("url"), starlark.String("https://e.com/A.dmg")},
+		{starlark.String("signer"), starlark.String("Developer ID Application: A (ABCDE12345)")},
+		{starlark.String("require_signature"), starlark.False},
+		{starlark.String("label"), starlark.String("t")},
+	})
+	assert.ErrorContains(t, err, "signer is set")
+}
