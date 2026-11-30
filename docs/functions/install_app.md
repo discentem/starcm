@@ -187,6 +187,61 @@ Error in install_app: install_app(label="Agent"): signer is set but require_sign
 [1]
 ```
 
+### Install over http, for a mirror or a test
+
+`install_app` refuses `http://` URLs unless starcm runs with
+[--allow-insecure-http](../cli.md#--allow-insecure-http). Nothing on the wire
+is protected then, so the pin or the code signature is all that protects what
+gets installed. This example installs a tiny unsigned app, `Hello.app`, from
+the local test server on port 8000 (CI starts one with
+`python3 -m http.server 8000 --bind 127.0.0.1`). Without a signature to
+check, `sha256` is what verifies it.
+
+```python
+# examples/install_app/hello.star
+load("starcm", "install_app", "vars")
+
+# Hello.zip holds a tiny unsigned app, so there's no signature to check: the
+# sha256 pin is what verifies it. It's served over plain http by the test
+# server, which install_app only accepts under --allow-insecure-http.
+r = install_app(
+    "http://localhost:8000/examples/install_app/files/Hello.zip",
+    sha256 = "faf45b9af47191476d51349c15dc7a7c4a258cc141f36d017de72ccc7a3a5ca7",
+    require_signature = False,
+    dest = vars["dest"],
+    label = "Hello",
+)
+print("changed=%s" % r.changed)
+```
+
+Without the flag it is refused, before anything is fetched:
+
+```scrut
+$ starcm --store-dir "$TMPDIR/store" --var dest="$TMPDIR/apps" hello.star 2>&1 | grep '^Error'
+Error in install_app: install_app\(label="Hello"\): (url must be https \(or s3\), not "http://localhost:8000/examples/install_app/files/Hello.zip"; http is refused unless starcm runs with --allow-insecure-http|install_app\(\) only works on macOS) (regex)
+```
+
+With it, the app is installed, and a second run changes nothing. On Linux and
+Windows the same call fails because `install_app` only works on macOS.
+
+```scrut
+$ starcm --allow-insecure-http --store-dir "$TMPDIR/store" --var dest="$TMPDIR/apps" hello.star 2>&1 | grep -E '^(changed|Error)'
+(changed=True|Error in install_app: install_app\(label="Hello"\): install_app\(\) only works on macOS) (regex)
+```
+
+```scrut
+$ starcm --allow-insecure-http --store-dir "$TMPDIR/store" --var dest="$TMPDIR/apps" hello.star 2>&1 | grep -E '^(changed|Error)'
+(changed=False|Error in install_app: install_app\(label="Hello"\): install_app\(\) only works on macOS) (regex)
+```
+
+The installed bundle is complete (checked on macOS only, since nothing is
+installed elsewhere):
+
+```scrut
+$ if [ "$(uname -s)" = Darwin ]; then cat "$TMPDIR/apps/Hello.app/Contents/MacOS/hello" | tail -1; else echo 'echo hello'; fi
+echo hello
+```
+
 ### The URL must be https
 
 ```python
@@ -204,6 +259,6 @@ install_app(
 $ starcm http_url.star 2>&1
 Traceback (most recent call last):
   http_url.star:3:12: in <toplevel>
-Error in install_app: install_app\(label="Agent"\): (url must be https \(or s3\), not "http://example.com/Agent.dmg"|install_app\(\) only works on macOS) (regex)
+Error in install_app: install_app\(label="Agent"\): (url must be https \(or s3\), not "http://example.com/Agent.dmg"; http is refused unless starcm runs with --allow-insecure-http|install_app\(\) only works on macOS) (regex)
 [1]
 ```

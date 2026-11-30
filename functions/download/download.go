@@ -37,6 +37,9 @@ type Fetcher struct {
 	store func() (*localstore.Store, error)
 	// storeOnly refuses SaveTo, so every download goes into the store.
 	storeOnly bool
+	// allowHTTP lets FetchUnpinned, and callers that ask, use http:// URLs.
+	// Set by --allow-insecure-http.
+	allowHTTP bool
 	// keyring is --trusted-keys, for downloads pinned by signature. Nil
 	// means Signature can't be used.
 	keyring *signing.Keyring
@@ -426,6 +429,17 @@ func WithStore(open func() (*localstore.Store, error)) Option {
 func StoreOnly(storeOnly bool) Option {
 	return func(f *Fetcher) { f.storeOnly = storeOnly }
 }
+
+// AllowInsecureHTTP lets install_app() use plain http:// URLs, for
+// --allow-insecure-http. Nothing is encrypted or authenticated on the wire, so
+// only a pin (sha256, signature) or a code signature protects the content.
+func AllowInsecureHTTP(allow bool) Option {
+	return func(f *Fetcher) { f.allowHTTP = allow }
+}
+
+// AllowsInsecureHTTP reports whether --allow-insecure-http is on. It is false
+// on a nil Fetcher.
+func (f *Fetcher) AllowsInsecureHTTP() bool { return f != nil && f.allowHTTP }
 
 // WithHTTPClient sets the client for HTTP(S) downloads. The default is
 // httpclient.Shared().

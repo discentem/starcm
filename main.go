@@ -56,6 +56,10 @@ func main() {
 				Name:  "store-only",
 				Usage: "refuse download(save_to = ...), so every download goes into the store",
 			},
+			&cli.BoolFlag{
+				Name:  "allow-insecure-http",
+				Usage: "let install_app() fetch from http:// URLs, which are refused by default; only a pin or the app's code signature then protects what is installed",
+			},
 			&cli.StringSliceFlag{
 				Name:  "var",
 				Usage: "`name=value` exposed to Starlark as vars[\"name\"] (load(\"starcm\", \"vars\")); repeatable",
@@ -117,6 +121,7 @@ func main() {
 				loader.WithVars(vars),
 				loader.WithStore(openStore),
 				loader.WithStoreOnly(c.Bool("store-only")),
+				loader.WithAllowInsecureHTTP(c.Bool("allow-insecure-http")),
 				loader.WithStoreCheck(localstore.CheckIfStored(storeDir, openStore)),
 				loader.WithStoreDir(storeDir),
 			}

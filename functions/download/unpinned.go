@@ -17,7 +17,7 @@ import (
 // download(), which always pins: it exists for callers that verify the
 // content themselves, such as install_app() checking a code signature.
 //
-// Only https URLs are accepted. The file is stored under its own sha256, so
+// Only https URLs are accepted, or http ones under --allow-insecure-http. The file is stored under its own sha256, so
 // the store and its re-hash check (--store-dir, StoreCheck) work as for a
 // pinned download, but unlike one it is fetched again on every call: nothing
 // says which bytes to expect, so nothing can be reused. Fetched.SHA256 is the
@@ -27,8 +27,8 @@ func (f *Fetcher) FetchUnpinned(ctx context.Context, rawURL string, req Request)
 		return Fetched{}, req.errorf("FetchUnpinned is for downloads with no pin; use FetchURL")
 	}
 	u, err := neturl.Parse(rawURL)
-	if err != nil || u.Scheme != "https" {
-		return Fetched{}, req.errorf("an unpinned download must be https, not %q", rawURL)
+	if err != nil || (u.Scheme != "https" && !(u.Scheme == "http" && f.allowHTTP)) {
+		return Fetched{}, req.errorf("an unpinned download must be https, not %q (http needs --allow-insecure-http)", rawURL)
 	}
 	if f.store == nil {
 		return Fetched{}, req.errorf("no store is configured")

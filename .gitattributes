@@ -3,3 +3,4 @@
 * text=auto eol=lf
 *.raw-sig binary
 *.pkg binary
+*.zip binary

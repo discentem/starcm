@@ -85,8 +85,8 @@ func (a *appAction) Execute(inst *base.FunctionInstance) (*base.Result, error) {
 		dest = d
 	}
 	u, err := url.Parse(rawURL)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "s3") {
-		return nil, errorf("url must be https (or s3), not %q", rawURL)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "s3" && !(u.Scheme == "http" && a.fetcher.AllowsInsecureHTTP())) {
+		return nil, errorf("url must be https (or s3), not %q; http is refused unless starcm runs with --allow-insecure-http", rawURL)
 	}
 	pinned := sum != "" || sig != ""
 	if !requireSig && !pinned {
