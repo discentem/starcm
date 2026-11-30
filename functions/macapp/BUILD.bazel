@@ -17,11 +17,18 @@ go_library(
 
 go_test(
     name = "macapp_test",
-    srcs = ["macapp_test.go"],
+    srcs = [
+        "flow_test.go",
+        "macapp_test.go",
+    ],
     embed = [":macapp"],
     deps = [
         "//functions/base",
+        "//functions/download",
+        "//libraries/local_store",
+        "//libraries/macsig",
         "//libraries/shell",
+        "@com_github_spf13_afero//:afero",
         "@com_github_stretchr_testify//assert",
         "@com_github_stretchr_testify//require",
         "@net_starlark_go//starlark",

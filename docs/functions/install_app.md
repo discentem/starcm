@@ -98,6 +98,29 @@ r = install_app(
 print("changed=%s" % r.changed)
 ```
 
+Run it with `starcm install.star`. The first run installs the app and prints
+what `install_app` reports; the run after it finds a validly signed app and
+changes nothing. This is real output (not run by CI, which has no Mac with
+network access in `docs/`; the macOS Install workflow runs the same flow):
+
+```text
+$ starcm install.star
+changed=True
+
+$ starcm install.star
+changed=False
+```
+
+The result's `message` says which case it was:
+
+```text
+installed /Applications/Ghostty.app, signed by "Developer ID Application: Mitchell Hashimoto (24VZTF6M5V)" (notarized: true; was: not installed)
+/Applications/Ghostty.app is already installed, signed by "Developer ID Application: Mitchell Hashimoto (24VZTF6M5V)" (notarized: true)
+```
+
+A copy that was modified, or signed by someone else, is replaced, and `was:`
+says why: `(notarized: true; was: signed by "<other signer>", not the expected "<signer>")`.
+
 ### A signer is required
 
 Leaving `signer` out isn't an opt-out.
