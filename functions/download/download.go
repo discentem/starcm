@@ -17,6 +17,7 @@ import (
 	"path"
 
 	"github.com/discentem/starcm/functions/base"
+	"github.com/discentem/starcm/libraries/httpclient"
 	localstore "github.com/discentem/starcm/libraries/local_store"
 	starcmsha256 "github.com/discentem/starcm/libraries/sha256"
 	"github.com/discentem/starcm/libraries/signing"
@@ -349,19 +350,7 @@ func (f *Fetcher) storeSignature(store *localstore.Store, req Request, hash, nam
 // httpGet starts an HTTP GET of url, returning the body and its size (-1
 // when unknown).
 func (f *Fetcher) httpGet(ctx context.Context, url string) (io.ReadCloser, int64, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return nil, 0, err
-	}
-	resp, err := f.httpClient.Do(req)
-	if err != nil {
-		return nil, 0, err
-	}
-	if resp.StatusCode != http.StatusOK {
-		resp.Body.Close()
-		return nil, 0, fmt.Errorf("failed to download file %q: %s", url, resp.Status)
-	}
-	return resp.Body, resp.ContentLength, nil
+	return httpclient.Open(ctx, f.httpClient, url)
 }
 
 // withProgress makes reading body print progress for name when
@@ -437,7 +426,7 @@ func StoreOnly(storeOnly bool) Option {
 }
 
 // WithHTTPClient sets the client for HTTP(S) downloads. The default is
-// http.DefaultClient.
+// httpclient.Shared().
 func WithHTTPClient(c *http.Client) Option {
 	return func(f *Fetcher) { f.httpClient = c }
 }
@@ -445,7 +434,7 @@ func WithHTTPClient(c *http.Client) Option {
 // NewFetcher returns a Fetcher that writes to fsys and prints live progress
 // to output.
 func NewFetcher(fsys afero.Fs, output io.Writer, opts ...Option) *Fetcher {
-	f := &Fetcher{httpClient: http.DefaultClient, fsys: fsys, output: output}
+	f := &Fetcher{httpClient: httpclient.Shared(), fsys: fsys, output: output}
 	for _, opt := range opts {
 		opt(f)
 	}

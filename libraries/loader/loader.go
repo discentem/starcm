@@ -31,6 +31,7 @@ import (
 	starcmFile "github.com/discentem/starcm/functions/file"
 	starcmhere "github.com/discentem/starcm/functions/here"
 	starcminspect "github.com/discentem/starcm/functions/inspect"
+	starcmmacapp "github.com/discentem/starcm/functions/macapp"
 	starcmmacpkg "github.com/discentem/starcm/functions/macpkg"
 	starcmpathmod "github.com/discentem/starcm/functions/pathmod"
 	starcmreadfile "github.com/discentem/starcm/functions/readfile"
@@ -41,6 +42,7 @@ import (
 	starcmtemplate "github.com/discentem/starcm/functions/template"
 	starcmverify "github.com/discentem/starcm/functions/verify"
 	starcmwrite "github.com/discentem/starcm/functions/write"
+	starcmhttpclient "github.com/discentem/starcm/libraries/httpclient"
 	"github.com/discentem/starcm/libraries/paths"
 	starcmshelllib "github.com/discentem/starcm/libraries/shell"
 )
@@ -335,7 +337,12 @@ func Default(ctx context.Context, fsys afero.Fs, ex starcmshelllib.Executor, wor
 				// download, s3_download, load_remote and
 				// install_remote_mac_pkg share one Fetcher, so
 				// they pin, store and verify the same way.
+				// One HTTP client for every function that fetches, so
+				// proxy, TLS and redirect policy is set in one place
+				// (libraries/httpclient).
+				httpClient := starcmhttpclient.Shared()
 				fetcher := starcmdownload.NewFetcher(fsys, os.Stdout,
+					starcmdownload.WithHTTPClient(httpClient),
 					starcmdownload.WithStore(l.Store),
 					starcmdownload.StoreOnly(l.StoreOnly),
 					starcmdownload.WithKeyring(l.Keyring),
@@ -394,6 +401,16 @@ func Default(ctx context.Context, fsys afero.Fs, ex starcmshelllib.Executor, wor
 							fetcher,
 							ex,
 							starcmmacpkg.WithStoreCheck(l.StoreCheck),
+						).Function(),
+					),
+					"install_app": starlark.NewBuiltin(
+						"install_app",
+						starcmmacapp.New(
+							ctx,
+							fetcher,
+							ex,
+							starcmmacapp.WithStoreCheck(l.StoreCheck),
+							starcmmacapp.WithHTTPClient(httpClient),
 						).Function(),
 					),
 					"extract": starlark.NewBuiltin(

@@ -1,4 +1,4 @@
-load("@rules_go//go:def.bzl", "go_library")
+load("@rules_go//go:def.bzl", "go_library", "go_test")
 
 go_library(
     name = "fileutils",
@@ -8,5 +8,15 @@ go_library(
     deps = [
         "//libraries/sha256",
         "@com_github_spf13_afero//:afero",
+    ],
+)
+
+go_test(
+    name = "fileutils_test",
+    srcs = ["fileutils_test.go"],
+    embed = [":fileutils"],
+    deps = [
+        "@com_github_stretchr_testify//assert",
+        "@com_github_stretchr_testify//require",
     ],
 )

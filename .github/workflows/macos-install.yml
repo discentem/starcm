@@ -43,6 +43,11 @@ jobs:
       - name: Install a signed package and a signed binary
         run: scrut test --work-directory . tests/integration/macos/
 
+      # install_app.md installs real signed apps (Secretive, Ghostty) from
+      # their vendors into a scratch directory, never /Applications.
+      - name: Install signed apps with install_app
+        run: scrut test --work-directory . tests/integration/macos/install_app.md
+
       # README.md's quick start runs `sudo starcm`, so starcm must be on
       # sudo's PATH. It installs dockutil from the example where it lives.
       - name: Test the README quick start

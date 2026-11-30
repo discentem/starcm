@@ -1,0 +1,18 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "httpclient",
+    srcs = ["httpclient.go"],
+    importpath = "github.com/discentem/starcm/libraries/httpclient",
+    visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "httpclient_test",
+    srcs = ["httpclient_test.go"],
+    embed = [":httpclient"],
+    deps = [
+        "@com_github_stretchr_testify//assert",
+        "@com_github_stretchr_testify//require",
+    ],
+)

@@ -40,3 +40,24 @@ func CopyNew(src, dst string, perm os.FileMode) (string, error) {
 	}
 	return starcmsha256.Hex(h), nil
 }
+
+// SwapDir replaces final with fresh by rename, so a failure leaves final as
+// it was. fresh and final must be on the same volume. backup is a scratch
+// path next to them, removed on success.
+func SwapDir(fresh, final, backup string) error {
+	os.RemoveAll(backup)
+	_, statErr := os.Lstat(final)
+	hadOld := statErr == nil
+	if hadOld {
+		if err := os.Rename(final, backup); err != nil {
+			return err
+		}
+	}
+	if err := os.Rename(fresh, final); err != nil {
+		if hadOld {
+			os.Rename(backup, final)
+		}
+		return err
+	}
+	return os.RemoveAll(backup)
+}

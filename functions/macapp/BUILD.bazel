@@ -1,0 +1,30 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "macapp",
+    srcs = ["macapp.go"],
+    importpath = "github.com/discentem/starcm/functions/macapp",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//functions/base",
+        "//functions/download",
+        "//libraries/fileutils",
+        "//libraries/httpclient",
+        "//libraries/macarchive",
+        "//libraries/macsig",
+        "//libraries/shell",
+    ],
+)
+
+go_test(
+    name = "macapp_test",
+    srcs = ["macapp_test.go"],
+    embed = [":macapp"],
+    deps = [
+        "//functions/base",
+        "//libraries/shell",
+        "@com_github_stretchr_testify//assert",
+        "@com_github_stretchr_testify//require",
+        "@net_starlark_go//starlark",
+    ],
+)
