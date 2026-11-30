@@ -1,0 +1,18 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "globmatch",
+    srcs = ["globmatch.go"],
+    importpath = "github.com/discentem/starcm/libraries/globmatch",
+    visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "globmatch_test",
+    srcs = ["globmatch_test.go"],
+    embed = [":globmatch"],
+    deps = [
+        "@com_github_stretchr_testify//assert",
+        "@com_github_stretchr_testify//require",
+    ],
+)

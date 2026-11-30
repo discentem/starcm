@@ -16,9 +16,9 @@ if vars.get("require_notarized", "") == "true":
 
 r = install_binary(
     "https://releases.hashicorp.com/terraform/1.17.0/terraform_1.17.0_darwin_arm64.zip",
-    member = "terraform",
-    path   = vars["bin_dir"] + "/terraform",
-    label  = "terraform",
+    extract    = "terraform",
+    install_as = vars["bin_dir"] + "/terraform",
+    label      = "terraform",
     **args
 )
 print("changed=%s %s" % (r.changed, r.message))

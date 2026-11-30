@@ -6,8 +6,8 @@ load("starcm", "install_binary", "vars")
 path = vars["archive"]
 install_binary(
     "file://" + path if path.startswith("/") else "file:///" + path,
-    member = "tool-1.0/tool",
-    sha256 = "bb438d86f1fc5c8d8747b30e378f5024f9ed4fd770cea6d0868075233216fb50",
-    path   = vars["bin_dir"] + "/from-file",
-    label  = "from file",
+    extract    = "*/tool",
+    sha256     = "bb438d86f1fc5c8d8747b30e378f5024f9ed4fd770cea6d0868075233216fb50",
+    install_as = vars["bin_dir"] + "/from-file",
+    label      = "from file",
 )

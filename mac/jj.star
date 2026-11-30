@@ -9,10 +9,10 @@ VERSION = "0.47.1"
 
 install_binary(
     "https://github.com/jj-vcs/jj/releases/download/v%s/jj-v%s-aarch64-apple-darwin.tar.gz" % (VERSION, VERSION),
-    member = "./jj",
-    sha256 = "50129b527f7cd6aef82aebd4bb2b670bb56766adc509ef3279c4327aa3592255",  # aarch64-apple-darwin
-    path   = home_dir(".local", "bin", "jj"),
-    label  = "jj",
+    extract    = "**/jj",
+    sha256     = "50129b527f7cd6aef82aebd4bb2b670bb56766adc509ef3279c4327aa3592255",  # aarch64-apple-darwin
+    install_as = home_dir(".local", "bin", "jj"),
+    label      = "jj",
 )
 
 file(

@@ -59,7 +59,7 @@ in a `defer`-style guard) removes `stage_app.sh`.
 
 ## 6. DONE: `install_binary`, the sibling of `install_mac_dmg` for command-line tools
 
-(Built. Differences from this proposal: there is no `require_signature` argument. A `signer` is
+(Built. Differences from this proposal: the archive file is named by `extract` (a glob, required for archives; `member` is gone) and the installed file by `install_as` (not `path`, which was ambiguous). there is no `require_signature` argument. A `signer` is
 verified (macOS only) and without one a pin is required, so an unsigned tool needs no opt-out
 spelling. `extract.Archive` is the exported Go API it calls, and `download.Fetcher.ParseSource` and
 `Obtain` are the shared source handling the install functions use. The text below is the original

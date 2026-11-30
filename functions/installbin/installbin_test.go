@@ -174,8 +174,8 @@ func (r *rig) run(source string, kw map[string]any) (*base.Result, error) {
 	var kwargs []starlark.Tuple
 	set := func(k string, v starlark.Value) { kwargs = append(kwargs, starlark.Tuple{starlark.String(k), v}) }
 	set("label", starlark.String("tool"))
-	if _, ok := kw["path"]; !ok {
-		set("path", starlark.String(r.path("bin/tool")))
+	if _, ok := kw["install_as"]; !ok {
+		set("install_as", starlark.String(r.path("bin/tool")))
 	}
 	for k, v := range kw {
 		switch x := v.(type) {
@@ -205,7 +205,7 @@ func TestPinnedArchiveWithoutSigner(t *testing.T) {
 	tool := []byte("#!/bin/sh\necho tool\n")
 	body := tgz(t, map[string][]byte{"tool-1.0/tool": tool, "tool-1.0/README": []byte("readme")})
 	r := newRig(t, body)
-	kw := map[string]any{"member": "tool-1.0/tool", "sha256": sumOf(body)}
+	kw := map[string]any{"extract": "tool-1.0/tool", "sha256": sumOf(body)}
 
 	res, err := r.run(url, kw)
 	require.NoError(t, err)
@@ -240,7 +240,7 @@ func TestZipAndBareBinaryAndMode(t *testing.T) {
 	tool := []byte("zipped tool")
 	body := zipOf(t, map[string][]byte{"tool": tool})
 	r := newRig(t, body)
-	_, err := r.run("https://x.example.com/tool-1.0.zip", map[string]any{"member": "tool", "sha256": sumOf(body)})
+	_, err := r.run("https://x.example.com/tool-1.0.zip", map[string]any{"extract": "tool", "sha256": sumOf(body)})
 	require.NoError(t, err)
 	assert.Equal(t, "zipped tool", r.installed())
 
@@ -265,13 +265,13 @@ func TestFileSource(t *testing.T) {
 		fileURL = "file:///" + strings.TrimPrefix(fileURL, "file://")
 	}
 	r := newRig(t, nil)
-	_, err := r.run(fileURL, map[string]any{"member": "tool", "sha256": sumOf(body)})
+	_, err := r.run(fileURL, map[string]any{"extract": "tool", "sha256": sumOf(body)})
 	require.NoError(t, err)
 	assert.Equal(t, "local tool", r.installed())
 	assert.Zero(t, r.hits)
 
 	r = newRig(t, nil)
-	_, err = r.run(fileURL, map[string]any{"member": "tool", "sha256": strings.Repeat("0", 64)})
+	_, err = r.run(fileURL, map[string]any{"extract": "tool", "sha256": strings.Repeat("0", 64)})
 	require.ErrorContains(t, err, "not the expected")
 	assert.NoFileExists(t, r.path("bin/tool"))
 }
@@ -285,16 +285,16 @@ func TestRefusals(t *testing.T) {
 		goos   string
 		want   string
 	}{
-		"no pin and no signer":     {url, map[string]any{"member": "tool"}, "darwin", "pass sha256 or signature"},
-		"sha256 and signature":     {url, map[string]any{"member": "tool", "sha256": pin, "signature": "s"}, "darwin", "not both"},
-		"wrong sha256":             {url, map[string]any{"member": "tool", "sha256": strings.Repeat("0", 64)}, "darwin", "sha256"},
-		"archive without member":   {url, map[string]any{"sha256": pin}, "darwin", "name the file to install with member"},
-		"member for a bare file":   {"https://x.example.com/tool", map[string]any{"member": "tool", "sha256": pin}, "darwin", "member is for archives"},
-		"member not in archive":    {url, map[string]any{"member": "nope", "sha256": pin}, "darwin", `member "nope" not found`},
-		"http without the flag":    {"http://x.example.com/tool-1.0.tar.gz", map[string]any{"member": "tool", "sha256": pin}, "darwin", "--allow-insecure-http"},
-		"signer off macOS":         {url, map[string]any{"member": "tool", "sha256": pin, "signer": acme}, "linux", "signer only works on macOS"},
-		"signer without Team ID":   {url, map[string]any{"member": "tool", "signer": "Acme"}, "darwin", "Team ID"},
-		"notarized without signer": {url, map[string]any{"member": "tool", "sha256": pin, "require_notarized": true}, "darwin", "needs a signer"},
+		"no pin and no signer":     {url, map[string]any{"extract": "tool"}, "darwin", "pass sha256 or signature"},
+		"sha256 and signature":     {url, map[string]any{"extract": "tool", "sha256": pin, "signature": "s"}, "darwin", "not both"},
+		"wrong sha256":             {url, map[string]any{"extract": "tool", "sha256": strings.Repeat("0", 64)}, "darwin", "sha256"},
+		"archive without extract":  {url, map[string]any{"sha256": pin}, "darwin", "say which file to extract"},
+		"extract for a bare file":  {"https://x.example.com/tool", map[string]any{"extract": "tool", "sha256": pin}, "darwin", "extract is for archives"},
+		"nothing matches extract":  {url, map[string]any{"extract": "nope", "sha256": pin}, "darwin", `no file in`},
+		"http without the flag":    {"http://x.example.com/tool-1.0.tar.gz", map[string]any{"extract": "tool", "sha256": pin}, "darwin", "--allow-insecure-http"},
+		"signer off macOS":         {url, map[string]any{"extract": "tool", "sha256": pin, "signer": acme}, "linux", "signer only works on macOS"},
+		"signer without Team ID":   {url, map[string]any{"extract": "tool", "signer": "Acme"}, "darwin", "Team ID"},
+		"notarized without signer": {url, map[string]any{"extract": "tool", "sha256": pin, "require_notarized": true}, "darwin", "needs a signer"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -310,7 +310,7 @@ func TestRefusals(t *testing.T) {
 func TestSignerChecksTheInstalledCopy(t *testing.T) {
 	body := tgz(t, map[string][]byte{"tool": signedTool(acme)})
 	r := newRig(t, body)
-	kw := map[string]any{"member": "tool", "sha256": sumOf(body), "signer": acme}
+	kw := map[string]any{"extract": "tool", "sha256": sumOf(body), "signer": acme}
 
 	res, err := r.run(url, kw)
 	require.NoError(t, err)
@@ -337,7 +337,7 @@ func TestSignerChecksTheInstalledCopy(t *testing.T) {
 	r2 := newRig(t, body)
 	require.NoError(t, os.MkdirAll(r2.path("bin"), 0o755))
 	require.NoError(t, os.WriteFile(r2.path("bin/tool"), signedTool(other), 0o755))
-	_, err = r2.run(url, map[string]any{"member": "tool", "sha256": sumOf(body), "signer": evil})
+	_, err = r2.run(url, map[string]any{"extract": "tool", "sha256": sumOf(body), "signer": evil})
 	require.ErrorContains(t, err, "not the expected")
 	assert.Equal(t, string(signedTool(other)), r2.installed())
 	entries, _ := os.ReadDir(r2.path("bin"))
@@ -349,7 +349,7 @@ func TestWhatIfChangesNothing(t *testing.T) {
 	r := newRig(t, body)
 	a := &binAction{executor: r.mac, fetcher: r.f, goos: "darwin"}
 	res, err := base.NewModule(context.Background(), "install_binary", binArgs, a).Call(nil, starlark.Tuple{starlark.String(url)}, []starlark.Tuple{
-		{starlark.String("path"), starlark.String(r.path("bin/tool"))}, {starlark.String("member"), starlark.String("tool")},
+		{starlark.String("install_as"), starlark.String(r.path("bin/tool"))}, {starlark.String("extract"), starlark.String("tool")},
 		{starlark.String("sha256"), starlark.String(sumOf(body))}, {starlark.String("signer"), starlark.String(acme)},
 		{starlark.String("label"), starlark.String("tool")}, {starlark.String("what_if"), starlark.True},
 	})
@@ -366,9 +366,38 @@ func TestCorruptCopyIsNeverInstalled(t *testing.T) {
 	require.NoError(t, os.MkdirAll(r.path("bin"), 0o755))
 	require.NoError(t, os.WriteFile(r.path("bin/tool"), signedTool("broken"), 0o755))
 	r.mac.failFor = ".starcm-new-"
-	_, err := r.run(url, map[string]any{"member": "tool", "sha256": sumOf(body), "signer": acme})
+	_, err := r.run(url, map[string]any{"extract": "tool", "sha256": sumOf(body), "signer": acme})
 	require.ErrorContains(t, err, "does not match signer")
 	assert.Equal(t, string(signedTool("broken")), r.installed(), "the old binary is still there")
 	entries, _ := os.ReadDir(r.path("bin"))
 	assert.Len(t, entries, 1, "the bad copy was cleaned up")
+}
+
+func TestExtractGlob(t *testing.T) {
+	files := map[string][]byte{
+		"tool-1.0/tool":        []byte("the tool"),
+		"tool-1.0/README":      []byte("readme"),
+		"tool-1.0/docs/README": []byte("docs"),
+	}
+	body := tgz(t, files)
+	// The version folder is what changes each release; the glob doesn't.
+	for _, pattern := range []string{"tool-1.0/tool", "*/tool", "**/tool", "tool-*/tool"} {
+		r := newRig(t, body)
+		_, err := r.run(url, map[string]any{"extract": pattern, "sha256": sumOf(body)})
+		require.NoError(t, err, pattern)
+		assert.Equal(t, "the tool", r.installed(), pattern)
+	}
+
+	// Several matches is an error that lists them; nothing is guessed.
+	r := newRig(t, body)
+	_, err := r.run(url, map[string]any{"extract": "**/README", "sha256": sumOf(body)})
+	require.ErrorContains(t, err, `"**/README" matches 2 files`)
+	require.ErrorContains(t, err, "tool-1.0/README")
+	require.ErrorContains(t, err, "tool-1.0/docs/README")
+	assert.NoFileExists(t, r.path("bin/tool"))
+
+	// None is an error too.
+	_, err = r.run(url, map[string]any{"extract": "**/nope", "sha256": sumOf(body)})
+	require.ErrorContains(t, err, `no file in`)
+	require.ErrorContains(t, err, `matches "**/nope"`)
 }
