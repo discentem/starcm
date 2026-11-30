@@ -257,19 +257,30 @@ func (a *appAction) parseSource(raw string) (source, error) {
 	}
 	switch {
 	case u.Scheme == "file":
-		if u.Host != "" || !filepath.IsAbs(u.Path) {
+		path := filePath(u)
+		if u.Host != "" || !filepath.IsAbs(path) {
 			return source{}, fmt.Errorf("a file:// source needs an absolute path, like file:///Users/me/Thing.dmg, not %q", raw)
 		}
-		if _, err := os.Stat(u.Path); err != nil {
+		if _, err := os.Stat(path); err != nil {
 			return source{}, err
 		}
-		return source{local: filepath.Clean(u.Path)}, nil
+		return source{local: filepath.Clean(path)}, nil
 	case u.Scheme == "https" || u.Scheme == "s3":
 		return source{url: raw}, nil
 	case u.Scheme == "http" && a.fetcher.AllowsInsecureHTTP():
 		return source{url: raw}, nil
 	}
 	return source{}, fmt.Errorf("source must be an https:// address or a file:// path, not %q; http is refused unless starcm runs with --allow-insecure-http", raw)
+}
+
+// filePath is the local path a file:// URL names. On Windows file:///C:/x
+// parses as /C:/x, so the leading slash goes.
+func filePath(u *url.URL) string {
+	p := u.Path
+	if runtime.GOOS == "windows" && len(p) > 2 && p[0] == '/' && p[2] == ':' {
+		p = p[1:]
+	}
+	return filepath.FromSlash(p)
 }
 
 // obtain puts the archive in a private file under work and returns its path.
