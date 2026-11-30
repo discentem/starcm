@@ -2,7 +2,7 @@
 
 The wonky parts of `lib/apps.star` / `apps.star`, and the module that would remove each.
 
-## 1. DONE: `install_app` built-in (functions/macapp)
+## 1. DONE: `install_mac_app` / `install_mac_dmg` / `install_mac_zip` built-ins (functions/macapp)
 (Implemented; the text below is the original proposal.)
 Today `install_mac_pkg` / `install_remote_mac_pkg` only handle `.pkg`, but nearly every
 Mac app ships as `.dmg` or `.zip`. We hand-roll fetch → mount → ditto → codesign → ditto in
@@ -28,7 +28,7 @@ dmg license prompts, and a running app (quit/relaunch option). Same `starcm_resu
 `download(url=..., signer=...)` for `.app/.dmg/.zip/.pkg`: the file is stored under its
 own sha256 (like `install_remote_mac_pkg`) and accepted only if the code inside verifies.
 
-## 3. Non-fatal `check_mac_signature`
+## 3. DONE (as `is_signed_by`): non-fatal signature check
 `check_mac_signature` stops the run on mismatch, so it can't drive `not_if`. We call raw
 `codesign -R=...` via `exec` instead. Proposal: `check_mac_signature(..., check = False)`
 returning a `starcm_result` (`success=False` on mismatch), usable directly as `not_if`.

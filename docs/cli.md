@@ -24,7 +24,7 @@ code, don't change the exit code unless the configuration calls `fail()`.
 | [--release ID](#--release-id) | none | With `--trusted-keys`, refuse signatures that weren't made for release `ID`. |
 | [--store-dir DIR](#--store-dir-dir-and---store-only) | see below | Where `download()` keeps files when `save_to` is omitted. |
 | [--store-only](#--store-dir-dir-and---store-only) | `false` | Refuse `download(save_to = ...)`, so every download goes into the store. |
-| [--allow-insecure-http](#--allow-insecure-http) | `false` | Let [install_app](functions/install_app.md) fetch from `http://` URLs, which it refuses by default. |
+| [--allow-insecure-http](#--allow-insecure-http) | `false` | Let `install_mac_dmg` and `install_mac_zip` fetch from `http://` sources, which they refuse by default. |
 | `-v N` | `1` | Log verbosity. Higher values log more of starcm's internals; `3` or more traces every function call. |
 | `--timestamps` | `false` | Start every log line with the date and time, in UTC. |
 | `--help`, `-h` | | Show help. Running `starcm` with no file does the same. |
@@ -150,8 +150,8 @@ $ starcm --release 2026.10 hello.star 2>&1
 
 ### `--allow-insecure-http`
 
-[install_app](functions/install_app.md) only fetches from `https://` (or
-`s3://`) URLs. With this flag it also accepts `http://`. Nothing sent over
+[install_mac_app, install_mac_dmg, install_mac_zip](functions/install_mac_app.md) only fetch from `https://` (or
+`s3://`) sources. With this flag they also accept `http://`. Nothing sent over
 plain http is encrypted or authenticated, so use it only with a pin
 (`sha256` or `signature`) or an app whose code signature is checked; it is
 meant for local mirrors and tests. A redirect from https to http is refused

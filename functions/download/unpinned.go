@@ -15,7 +15,7 @@ import (
 // FetchUnpinned downloads url into the local store without a sha256 or
 // signature to check it against. It is not reachable from Starlark's
 // download(), which always pins: it exists for callers that verify the
-// content themselves, such as install_app() checking a code signature.
+// content themselves, such as install_mac_dmg()/install_mac_zip() checking a code signature.
 //
 // Only https URLs are accepted, or http ones under --allow-insecure-http. The file is stored under its own sha256, so
 // the store and its re-hash check (--store-dir, StoreCheck) work as for a

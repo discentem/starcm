@@ -2,7 +2,10 @@ load("@rules_go//go:def.bzl", "go_library", "go_test")
 
 go_library(
     name = "checkmacsig",
-    srcs = ["checkmacsig.go"],
+    srcs = [
+        "checkmacsig.go",
+        "issignedby.go",
+    ],
     importpath = "github.com/discentem/starcm/functions/checkmacsig",
     visibility = ["//visibility:public"],
     deps = [
@@ -18,11 +21,15 @@ go_library(
 
 go_test(
     name = "checkmacsig_test",
-    srcs = ["checkmacsig_test.go"],
+    srcs = [
+        "checkmacsig_test.go",
+        "issignedby_test.go",
+    ],
     data = ["//libraries/macsig:testdata"],
     embed = [":checkmacsig"],
     deps = [
         "//functions/base",
+        "//libraries/macsig",
         "//libraries/shell",
         "@com_github_stretchr_testify//assert",
         "@com_github_stretchr_testify//require",

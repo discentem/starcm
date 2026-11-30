@@ -430,7 +430,7 @@ func StoreOnly(storeOnly bool) Option {
 	return func(f *Fetcher) { f.storeOnly = storeOnly }
 }
 
-// AllowInsecureHTTP lets install_app() use plain http:// URLs, for
+// AllowInsecureHTTP lets install_mac_dmg()/install_mac_zip() use plain http:// URLs, for
 // --allow-insecure-http. Nothing is encrypted or authenticated on the wire, so
 // only a pin (sha256, signature) or a code signature protects the content.
 func AllowInsecureHTTP(allow bool) Option {

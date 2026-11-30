@@ -51,7 +51,7 @@ All of these functions can be enhanced by:
 | [extract](functions/extract.md) | Unpack a `.zip`, `.tar.gz` or `.tgz` archive, refusing entries that would escape the destination. |
 | [template](functions/template.md) | Render a Jinja2-style template to a file. |
 | [install_mac_pkg](functions/install_mac_pkg.md) | Install a macOS `.pkg` only if it's signed by the certificate you pin. |
-| [install_app](functions/install_app.md) | Install a macOS `.app` from a `.dmg` or `.zip` only if it's signed by the developer you name. Idempotent on the installed app's signature. |
+| [install_mac_app, install_mac_dmg, install_mac_zip](functions/install_mac_app.md) | Install a macOS `.app` from a local bundle, a disk image or a zip (`https://` or `file://`) only if it's signed by the developer you name. Idempotent on the installed app's signature. |
 | [install_remote_mac_pkg](functions/install_remote_mac_pkg.md) | Fetch a `.pkg` over HTTP(S) or from S3 into the local store, pinned by sha256 or signature, and install it with the same checks. |
 
 ### Reading information
@@ -64,6 +64,7 @@ These are queries: no `label`, and they return their answer directly.
 | [read_file](functions/read_file.md) | A file's content as a string. |
 | [sha256](functions/sha256.md) | A file's sha256. |
 | [inspect](functions/inspect.md) | What a `.star` file loads and calls, without running it. |
+| [is_signed_by](functions/is_signed_by.md) | `True` if an app or binary is there and signed by the developer you name, `False` otherwise. For `not_if`. |
 | [check_mac_signature](functions/check_mac_signature.md) | Who signed a macOS package, binary or app; stops the run unless it's the developer you name. |
 | [verify_all](functions/verify_all.md) | Check many files against `--trusted-keys` signatures, and stop the run listing every one that fails. |
 

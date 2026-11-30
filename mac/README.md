@@ -10,7 +10,7 @@ starcm mac/ghostty.star      # Ghostty config
 sudo starcm mac/system.star  # Touch ID for sudo (use a Rex tab)
 ```
 
-Apps use starcm's built-in `install_app()` (functions/macapp). An app is skipped only if the installed copy passes a strict code requirement
+Apps use starcm's built-in `install_mac_dmg()` / `install_mac_zip()` (functions/macapp). An app is skipped only if the installed copy passes a strict code requirement
 (Apple anchor, Developer ID chain, exact signer + Team ID, notarized, untampered).
 Anything else (missing, modified, different signer) is reinstalled from the vendor, and
 the download is verified in staging *before* touching /Applications.
