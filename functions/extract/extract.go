@@ -1,5 +1,5 @@
 // Package extract implements extract(), which unpacks a .zip, .tar.gz or
-// .tgz archive into a directory.
+// .tgz archive into a directory. Archive is the same code for Go callers.
 //
 // Every entry is validated before anything is written, and files are written
 // through an os.Root on the destination, so neither a hostile archive nor a
@@ -184,89 +184,95 @@ func walk(path, format string, fn func(e entry, open func() (io.Reader, error)) 
 	}
 }
 
-func (a *extractAction) Execute(inst *base.FunctionInstance) (*base.Result, error) {
-	ctx, label := inst.Ctx, inst.Label
-	fail := func(format string, args ...any) error {
-		return fmt.Errorf("extract(label=%q): %s", label, fmt.Sprintf(format, args...))
-	}
+// Request is one extraction: the archive, where it goes, and optionally which
+// files of it. It is what extract() runs, so Go code that needs the same
+// guarantees calls Archive instead of unpacking archives itself.
+type Request struct {
+	// Archive is an absolute path ending in .zip, .tar.gz or .tgz.
+	Archive string
+	// Dest is the absolute directory to unpack into, created if missing.
+	Dest string
+	// Members, when non-nil, limits the extraction to these files, named
+	// exactly as the archive spells them. A name the archive lacks is an error.
+	Members []string
+}
 
-	archive, _, err := inst.AbsPath("archive")
-	if err != nil {
-		return nil, err
-	}
-	dest, _, err := inst.AbsPath("dest")
-	if err != nil {
-		return nil, err
-	}
+// Result is what an extraction did.
+type Result struct {
+	// Paths are the absolute paths of the files selected, in archive order.
+	Paths []string
+	// Changed is true when a file or directory was created or rewritten.
+	Changed bool
+	// Count of Total files in the archive were selected.
+	Count, Total int
+}
+
+// Archive unpacks req. Every entry is validated before anything is written,
+// writes are confined to req.Dest, and files that already hold the right
+// content and permissions are left alone. Errors carry no function name:
+// callers add their own.
+func Archive(ctx context.Context, req Request) (Result, error) {
+	return archive(ctx, runtime.GOOS, req)
+}
+
+func archive(ctx context.Context, goos string, req Request) (Result, error) {
 	var members map[string]bool
-	var memberOrder []string
-	if list, ok := base.Get[*starlark.List](inst, "members"); ok {
+	if req.Members != nil {
 		members = map[string]bool{}
-		for i := 0; i < list.Len(); i++ {
-			s, ok := starlark.AsString(list.Index(i))
-			if !ok {
-				return nil, fail("members must be a list of strings, not a list containing %s", list.Index(i).Type())
-			}
-			members[s] = true
-			memberOrder = append(memberOrder, s)
+		for _, m := range req.Members {
+			members[m] = true
 		}
 	}
 
-	format, err := formatOf(archive)
+	format, err := formatOf(req.Archive)
 	if err != nil {
-		return nil, fail("%v", err)
-	}
-	if a.checkStored != nil {
-		if err := a.checkStored(archive); err != nil {
-			return nil, fail("%v", err)
-		}
+		return Result{}, err
 	}
 
 	// Validate every entry before writing anything.
 	var files []entry
-	err = walk(archive, format, func(e entry, _ func() (io.Reader, error)) error {
+	err = walk(req.Archive, format, func(e entry, _ func() (io.Reader, error)) error {
 		if !e.isDir {
 			files = append(files, e)
 		}
 		return nil
 	})
 	if err != nil {
-		return nil, fail("%v", err)
+		return Result{}, err
 	}
 	have := map[string]bool{}
 	for _, e := range files {
 		have[e.raw] = true
 	}
-	for _, m := range memberOrder {
+	for _, m := range req.Members {
 		if !have[m] {
-			return nil, fail("member %q not found in %s", m, archive)
+			return Result{}, fmt.Errorf("member %q not found in %s", m, req.Archive)
 		}
 	}
 	selected := func(e entry) bool { return members == nil || members[e.raw] }
-	total, count := len(files), 0
+	res := Result{Total: len(files)}
 	for _, e := range files {
 		if selected(e) {
-			count++
+			res.Count++
 		}
 	}
 
-	if err := os.MkdirAll(dest, 0o755); err != nil {
-		return nil, fail("%v", err)
+	if err := os.MkdirAll(req.Dest, 0o755); err != nil {
+		return Result{}, err
 	}
-	root, err := os.OpenRoot(dest)
+	root, err := os.OpenRoot(req.Dest)
 	if err != nil {
-		return nil, fail("%v", err)
+		return Result{}, err
 	}
 	defer root.Close()
 	tmp, err := os.MkdirTemp("", "starcm-extract-")
 	if err != nil {
-		return nil, fail("%v", err)
+		return Result{}, err
 	}
 	defer os.RemoveAll(tmp)
 
-	w := &writer{root: root, tmp: tmp, goos: a.goos, dirs: map[string]bool{}}
-	var paths []starlark.Value
-	err = walk(archive, format, func(e entry, open func() (io.Reader, error)) error {
+	w := &writer{root: root, tmp: tmp, goos: goos, dirs: map[string]bool{}}
+	err = walk(req.Archive, format, func(e entry, open func() (io.Reader, error)) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -287,21 +293,68 @@ func (a *extractAction) Execute(inst *base.FunctionInstance) (*base.Result, erro
 		if err := w.writeFile(e, r); err != nil {
 			return fmt.Errorf("%s: %w", e.raw, err)
 		}
-		paths = append(paths, starlark.String(filepath.Join(dest, filepath.FromSlash(e.name))))
+		res.Paths = append(res.Paths, filepath.Join(req.Dest, filepath.FromSlash(e.name)))
 		return nil
 	})
+	if err != nil {
+		return Result{}, err
+	}
+	res.Changed = w.changed
+	return res, nil
+}
+
+func (a *extractAction) Execute(inst *base.FunctionInstance) (*base.Result, error) {
+	label := inst.Label
+	fail := func(format string, args ...any) error {
+		return fmt.Errorf("extract(label=%q): %s", label, fmt.Sprintf(format, args...))
+	}
+
+	archivePath, _, err := inst.AbsPath("archive")
+	if err != nil {
+		return nil, err
+	}
+	dest, _, err := inst.AbsPath("dest")
+	if err != nil {
+		return nil, err
+	}
+	req := Request{Archive: archivePath, Dest: dest}
+	if list, ok := base.Get[*starlark.List](inst, "members"); ok {
+		req.Members = []string{}
+		for i := 0; i < list.Len(); i++ {
+			s, ok := starlark.AsString(list.Index(i))
+			if !ok {
+				return nil, fail("members must be a list of strings, not a list containing %s", list.Index(i).Type())
+			}
+			req.Members = append(req.Members, s)
+		}
+	}
+
+	// The format error comes before the store check, as it always has.
+	if _, err := formatOf(archivePath); err != nil {
+		return nil, fail("%v", err)
+	}
+	if a.checkStored != nil {
+		if err := a.checkStored(archivePath); err != nil {
+			return nil, fail("%v", err)
+		}
+	}
+	res, err := archive(inst.Ctx, a.goos, req)
 	if err != nil {
 		return nil, fail("%v", err)
 	}
 
 	msg := fmt.Sprintf("%q already up to date", dest)
-	if w.changed {
-		msg = fmt.Sprintf("extracted %d of %d files to %q", count, total, dest)
+	if res.Changed {
+		msg = fmt.Sprintf("extracted %d of %d files to %q", res.Count, res.Total, dest)
+	}
+	paths := make([]starlark.Value, len(res.Paths))
+	for i, p := range res.Paths {
+		paths[i] = starlark.String(p)
 	}
 	return &base.Result{
 		Label:   label,
 		Success: true,
-		Changed: w.changed,
+		Changed: res.Changed,
 		Message: &msg,
 		Return:  starlark.NewList(paths),
 	}, nil
