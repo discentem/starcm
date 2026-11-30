@@ -14,29 +14,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install scrut
-        run: |
-          set -euo pipefail
-          bin="$RUNNER_TEMP/bin"
-          mkdir -p "$bin" "$RUNNER_TEMP/scrut"
-          cd "$RUNNER_TEMP/scrut"
-          asset=scrut-v0.4.1-macos-aarch64.tar.gz
-          curl -fsSL -o "$asset" "https://github.com/facebookincubator/scrut/releases/download/v0.4.1/$asset"
-          echo "97fd48a2dc5edcb029496188f87e94411179b3e1306c8200eaeb60d9e238de05  $asset" | shasum -a 256 -c -
-          tar -xzf "$asset"
-          mv scrut-*/scrut "$bin/"
-          echo "$bin" >> "$GITHUB_PATH"
-
-      - uses: bazel-contrib/setup-bazel@0.15.0
+      # Installs scrut, builds starcm with Bazel, and puts a `starcm` on PATH that
+      # also records each run's command and output (printed at the end), so the
+      # log shows what starcm did even when every scrut test passes.
+      - uses: ./.github/actions/setup-starcm
         with:
-          bazelisk-cache: true
-          disk-cache: ${{ github.workflow }}
-          repository-cache: true
-
-      - name: Build binary
-        run: |
-          bazel build //:starcm
-          cp bazel-bin/starcm_/starcm "$RUNNER_TEMP/bin/"
+          scrut-asset: scrut-v0.4.1-macos-aarch64.tar.gz
+          scrut-sha256: 97fd48a2dc5edcb029496188f87e94411179b3e1306c8200eaeb60d9e238de05
 
       # install_mac_pkg.md installs a signed package; terraform.md installs
       # a signed binary with download, extract and file(signer = ...);
@@ -58,3 +42,9 @@ jobs:
           sudo rm -f /usr/local/bin/dockutil /usr/local/bin/starcm
           sudo pkgutil --forget dockutil.cli.tool || true
           sudo rm -rf "/Library/Application Support/starcm"
+
+      - name: Show starcm's output
+        if: always()
+        run: |
+          if [ -z "${STARCM_TRANSCRIPT:-}" ]; then echo "not recorded on $RUNNER_OS"; exit 0; fi
+          cat "$STARCM_TRANSCRIPT" 2>/dev/null || echo "starcm never ran"

@@ -66,3 +66,7 @@ runs:
         echo "$wrap" >> "$GITHUB_PATH"
         echo "STARCM_REAL=$RUNNER_TEMP/bin/starcm${{ inputs.exe }}" >> "$GITHUB_ENV"
         echo "STARCM_TRANSCRIPT=$RUNNER_TEMP/starcm-transcript.log" >> "$GITHUB_ENV"
+        # Both the runner and root (sudo starcm) append to it, whichever
+        # creates it first, so it must be writable by both.
+        : > "$RUNNER_TEMP/starcm-transcript.log"
+        chmod 666 "$RUNNER_TEMP/starcm-transcript.log"
