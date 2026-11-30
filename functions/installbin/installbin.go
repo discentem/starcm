@@ -177,7 +177,7 @@ func (a *binAction) Execute(inst *base.FunctionInstance) (*base.Result, error) {
 		if err != nil {
 			return nil, errorf("%w", err)
 		}
-		if same && modeMatches(dest, mode, a.goos) {
+		if same && modeMatches(dest, mode) {
 			msg := fmt.Sprintf("%s is already installed", dest)
 			return &base.Result{Label: label, Success: true, Message: &msg}, nil
 		}
@@ -205,7 +205,7 @@ func (a *binAction) Execute(inst *base.FunctionInstance) (*base.Result, error) {
 		os.Remove(fresh)
 		return nil, errorf("%w", err)
 	}
-	if err := os.Chmod(fresh, mode); err != nil && a.goos != "windows" {
+	if err := os.Chmod(fresh, mode); err != nil && runtime.GOOS != "windows" {
 		os.Remove(fresh)
 		return nil, errorf("%w", err)
 	}
@@ -245,9 +245,10 @@ func sameContent(a, b string) (bool, error) {
 }
 
 // modeMatches reports whether path has mode's permission bits. Windows only
-// keeps a read-only bit, so nothing is compared there.
-func modeMatches(path string, mode os.FileMode, goos string) bool {
-	if goos == "windows" {
+// keeps a read-only bit, so nothing is compared there. This is about the real
+// filesystem, so it asks the real OS, not the platform a test pretends to be.
+func modeMatches(path string, mode os.FileMode) bool {
+	if runtime.GOOS == "windows" {
 		return true
 	}
 	info, err := os.Stat(path)
