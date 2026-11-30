@@ -1,6 +1,6 @@
 // Package httpclient is starcm's one place for outgoing HTTP: the shared
 // client and the helpers built on it. Everything that fetches over HTTP
-// (download, install_app, load_remote, ...) goes through here, so transport
+// (download, install_mac_*, load_remote, ...) goes through here, so transport
 // policy such as proxies, extra CAs, TLS versions and timeouts is set once.
 package httpclient
 

@@ -58,7 +58,7 @@ func main() {
 			},
 			&cli.BoolFlag{
 				Name:  "allow-insecure-http",
-				Usage: "let install_app() fetch from http:// URLs, which are refused by default; only a pin or the app's code signature then protects what is installed",
+				Usage: "let install_mac_dmg() and install_mac_zip() fetch from http:// sources, which are refused by default; only a pin or the app's code signature then protects what is installed",
 			},
 			&cli.StringSliceFlag{
 				Name:  "var",

@@ -109,7 +109,7 @@ type Loader struct {
 	// StoreOnly makes download() refuse save_to.
 	StoreOnly bool
 
-	// AllowInsecureHTTP lets install_app() use http:// URLs.
+	// AllowInsecureHTTP lets install_mac_dmg() and install_mac_zip() use http:// sources.
 	AllowInsecureHTTP bool
 
 	// StoreCheck verifies exec()'s cmd and args that name files in the
@@ -414,15 +414,10 @@ func Default(ctx context.Context, fsys afero.Fs, ex starcmshelllib.Executor, wor
 							starcmmacpkg.WithStoreCheck(l.StoreCheck),
 						).Function(),
 					),
-					"install_app": starlark.NewBuiltin(
-						"install_app",
-						starcmmacapp.New(
-							ctx,
-							fetcher,
-							ex,
-							starcmmacapp.WithStoreCheck(l.StoreCheck),
-						).Function(),
-					),
+					"install_mac_app": starlark.NewBuiltin("install_mac_app", starcmmacapp.NewApp(ctx, fetcher, ex, starcmmacapp.WithStoreCheck(l.StoreCheck)).Function()),
+					"install_mac_dmg": starlark.NewBuiltin("install_mac_dmg", starcmmacapp.NewDMG(ctx, fetcher, ex, starcmmacapp.WithStoreCheck(l.StoreCheck)).Function()),
+					"install_mac_zip": starlark.NewBuiltin("install_mac_zip", starcmmacapp.NewZip(ctx, fetcher, ex, starcmmacapp.WithStoreCheck(l.StoreCheck)).Function()),
+					"is_signed_by":    starcmcheckmacsig.NewIsSignedBy(ctx, ex).Builtin(),
 					"extract": starlark.NewBuiltin(
 						"extract",
 						starcmextract.New(

@@ -26,7 +26,7 @@ import (
 	"go.starlark.net/starlark"
 )
 
-// These tests run install_app's whole flow with no Mac, network or real app.
+// These tests run the install functions' whole flow with no Mac, network or real app.
 // An "archive" is a few bytes saying what app it holds and who signed it;
 // fakeMac unpacks one into a directory with a tag file, and answers codesign
 // the way macOS would for that tag. The real macsig, Fetcher and local store
@@ -197,7 +197,7 @@ type roundTrip func(*http.Request) (*http.Response, error)
 
 func (r roundTrip) RoundTrip(req *http.Request) (*http.Response, error) { return r(req) }
 
-// rig is install_app wired to fakes, with a counter of downloads.
+// rig is the install functions wired to fakes, with a counter of downloads.
 type rig struct {
 	t     *testing.T
 	mac   *fakeMac
@@ -205,11 +205,12 @@ type rig struct {
 	hits  int
 	dest  string
 	fetch *download.Fetcher
+	kind  Kind
 }
 
 func newRig(t *testing.T, body []byte, opts ...download.Option) *rig {
 	t.Helper()
-	r := &rig{t: t, mac: &fakeMac{}, body: body, dest: t.TempDir()}
+	r := &rig{t: t, mac: &fakeMac{}, body: body, dest: t.TempDir(), kind: KindZip}
 	client := &http.Client{Transport: roundTrip(func(req *http.Request) (*http.Response, error) {
 		r.hits++
 		return &http.Response{
@@ -242,12 +243,12 @@ func (r *rig) run(kw map[string]any) (*base.Result, error) {
 			set(k, starlark.Bool(x))
 		}
 	}
-	a := &appAction{executor: r.mac, fetcher: r.fetch, goos: "darwin"}
+	a := &appAction{kind: r.kind, executor: r.mac, fetcher: r.fetch, goos: "darwin"}
 	u := theURL
 	if v, ok := kw["__url"].(string); ok {
 		u = v
 	}
-	return base.NewModule(context.Background(), "install_app", appArgs, a).Call(nil, starlark.Tuple{starlark.String(u)}, kwargs)
+	return a.module(context.Background()).Call(nil, starlark.Tuple{starlark.String(u)}, kwargs)
 }
 
 func (r *rig) tagOf() string {
@@ -365,6 +366,7 @@ func TestFailedCopyKeepsOldApp(t *testing.T) {
 func TestFloatingURLIsUnpinnedAndSignatureGated(t *testing.T) {
 	body := dmgOf("Acme", acme, "yes") // also covers the disk image path
 	r := newRig(t, body)
+	r.kind = KindDMG
 	res, err := r.run(withURL(map[string]any{"signer": acme}))
 	require.NoError(t, err)
 	assert.True(t, res.Changed)
@@ -377,6 +379,7 @@ func TestFloatingURLIsUnpinnedAndSignatureGated(t *testing.T) {
 
 	// The same floating URL serving someone else's app is refused.
 	r = newRig(t, dmgOf("Acme", evil, "yes"))
+	r.kind = KindDMG
 	_, err = r.run(withURL(map[string]any{"signer": acme}))
 	require.ErrorContains(t, err, "not the expected")
 	entries, _ := os.ReadDir(r.dest)
@@ -414,9 +417,9 @@ func TestOptOutOfSignature(t *testing.T) {
 func TestWhatIfFetchesNothing(t *testing.T) {
 	body := zipOf("Acme", acme, "yes")
 	r := newRig(t, body)
-	a := &appAction{executor: r.mac, fetcher: r.fetch, goos: "darwin"}
-	res, err := base.NewModule(context.Background(), "install_app", appArgs, a).Call(nil, nil, []starlark.Tuple{
-		{starlark.String("url"), starlark.String(theURL)}, {starlark.String("dest"), starlark.String(r.dest)},
+	a := &appAction{kind: KindZip, executor: r.mac, fetcher: r.fetch, goos: "darwin"}
+	res, err := a.module(context.Background()).Call(nil, nil, []starlark.Tuple{
+		{starlark.String("source"), starlark.String(theURL)}, {starlark.String("dest"), starlark.String(r.dest)},
 		{starlark.String("signer"), starlark.String(acme)}, {starlark.String("sha256"), starlark.String(sumOf(body))},
 		{starlark.String("label"), starlark.String("Acme")}, {starlark.String("what_if"), starlark.True},
 	})
@@ -464,4 +467,82 @@ func TestHTTPNeedsTheFlag(t *testing.T) {
 	r := newRig(t, zipOf("Acme", evil, "yes"), download.AllowInsecureHTTP(true))
 	_, err := r.run(map[string]any{"signer": acme, "__url": httpURL})
 	require.ErrorContains(t, err, "not the expected")
+}
+
+// fileURL is a file:// source for a path.
+func fileURL(p string) string { return "file://" + p }
+
+func TestFileSources(t *testing.T) {
+	// A local disk image, pinned by sha256 (no network at all).
+	body := dmgOf("Acme", acme, "yes")
+	r := newRig(t, body)
+	r.kind = KindDMG
+	img := filepath.Join(t.TempDir(), "Acme.dmg")
+	require.NoError(t, os.WriteFile(img, body, 0o644))
+	res, err := r.run(map[string]any{"__url": fileURL(img), "signer": acme, "sha256": sumOf(body)})
+	require.NoError(t, err)
+	assert.True(t, res.Changed)
+	assert.Equal(t, acme, r.tagOf())
+	assert.Zero(t, r.hits, "a file:// source is never fetched")
+
+	// A wrong sha256 on a local file is refused.
+	r = newRig(t, body)
+	r.kind = KindDMG
+	_, err = r.run(map[string]any{"__url": fileURL(img), "signer": acme, "sha256": strings.Repeat("0", 64)})
+	require.ErrorContains(t, err, "not the expected")
+	entries, _ := os.ReadDir(r.dest)
+	assert.Empty(t, entries)
+
+	// A relative path, a host, or a missing file is refused.
+	for _, bad := range []string{"file://relative/Acme.dmg", "file://host/Acme.dmg", fileURL(filepath.Join(t.TempDir(), "nope.dmg"))} {
+		r = newRig(t, body)
+		r.kind = KindDMG
+		_, err = r.run(map[string]any{"__url": bad, "signer": acme})
+		assert.Error(t, err, bad)
+	}
+}
+
+func TestFormatIsAsserted(t *testing.T) {
+	// zip bytes given to install_mac_dmg, and a dmg given to install_mac_zip
+	r := newRig(t, zipOf("Acme", acme, "yes"))
+	r.kind = KindDMG
+	_, err := r.run(withURL(map[string]any{"signer": acme}))
+	require.ErrorContains(t, err, "is not a dmg (it looks like a zip); use install_mac_zip")
+
+	r = newRig(t, dmgOf("Acme", acme, "yes"))
+	r.kind = KindZip
+	_, err = r.run(withURL(map[string]any{"signer": acme}))
+	require.ErrorContains(t, err, "is not a zip (it looks like a dmg); use install_mac_dmg")
+	entries, _ := os.ReadDir(r.dest)
+	assert.Empty(t, entries)
+}
+
+func TestInstallMacApp(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "Acme.app")
+	require.NoError(t, writeApp(src, acme, "yes"))
+	r := newRig(t, nil)
+	r.kind = KindApp
+	res, err := r.run(map[string]any{"__url": fileURL(src), "signer": acme})
+	require.NoError(t, err)
+	assert.True(t, res.Changed)
+	assert.Equal(t, acme, r.tagOf())
+	r.noLeftovers()
+
+	res, err = r.run(map[string]any{"__url": fileURL(src), "signer": acme})
+	require.NoError(t, err)
+	assert.False(t, res.Changed)
+
+	// Someone else's app, or the wrong signer, is refused; dest untouched.
+	r = newRig(t, nil)
+	r.kind = KindApp
+	_, err = r.run(map[string]any{"__url": fileURL(src), "signer": other})
+	require.ErrorContains(t, err, "not the expected")
+	entries, _ := os.ReadDir(r.dest)
+	assert.Empty(t, entries)
+
+	// A bundle source must be a file://...app, and there is no opt-out.
+	_, err = r.run(map[string]any{"__url": "https://example.com/Acme.app", "signer": acme})
+	require.Error(t, err)
+	_, err = r.run(map[string]any{"__url": fileURL(src), "signer": acme, "require_signature": false})
+	require.Error(t, err, "install_mac_app has no require_signature argument")
 }

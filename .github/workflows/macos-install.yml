@@ -39,14 +39,11 @@ jobs:
           cp bazel-bin/starcm_/starcm "$RUNNER_TEMP/bin/"
 
       # install_mac_pkg.md installs a signed package; terraform.md installs
-      # a signed binary with download, extract and file(signer = ...).
-      - name: Install a signed package and a signed binary
+      # a signed binary with download, extract and file(signer = ...);
+      # install_mac_app.md installs real signed apps (Secretive, Ghostty)
+      # into a scratch directory, never /Applications.
+      - name: Install a signed package, binary and apps
         run: scrut test --work-directory . tests/integration/macos/
-
-      # install_app.md installs real signed apps (Secretive, Ghostty) from
-      # their vendors into a scratch directory, never /Applications.
-      - name: Install signed apps with install_app
-        run: scrut test --work-directory . tests/integration/macos/install_app.md
 
       # README.md's quick start runs `sudo starcm`, so starcm must be on
       # sudo's PATH. It installs dockutil from the example where it lives.
