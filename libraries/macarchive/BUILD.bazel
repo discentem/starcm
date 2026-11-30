@@ -1,0 +1,20 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "macarchive",
+    srcs = ["macarchive.go"],
+    importpath = "github.com/discentem/starcm/libraries/macarchive",
+    visibility = ["//visibility:public"],
+    deps = ["//libraries/shell"],
+)
+
+go_test(
+    name = "macarchive_test",
+    srcs = ["macarchive_test.go"],
+    embed = [":macarchive"],
+    deps = [
+        "//libraries/shell",
+        "@com_github_stretchr_testify//assert",
+        "@com_github_stretchr_testify//require",
+    ],
+)
