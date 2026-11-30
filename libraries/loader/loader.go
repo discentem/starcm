@@ -410,7 +410,6 @@ func Default(ctx context.Context, fsys afero.Fs, ex starcmshelllib.Executor, wor
 							fetcher,
 							ex,
 							starcmmacapp.WithStoreCheck(l.StoreCheck),
-							starcmmacapp.WithHTTPClient(httpClient),
 						).Function(),
 					),
 					"extract": starlark.NewBuiltin(

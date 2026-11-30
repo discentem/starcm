@@ -66,6 +66,8 @@ type Fetched struct {
 	Path    string
 	Changed bool
 	Message string
+	// SHA256 is set by FetchUnpinned: the hash of what arrived.
+	SHA256 string
 }
 
 // S3Object is an object to fetch with FetchS3.
