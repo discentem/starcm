@@ -2,6 +2,11 @@
 // disk images with the system's own tools, which keep what a code signature
 // depends on (symlinks, extended attributes, resource forks) and which a
 // pure-Go unzip does not.
+//
+// It is deliberately separate from functions/extract, which unpacks plain
+// files portably and refuses symbolic links so a hostile archive can't write
+// outside its destination. A bundle needs its symlinks, so it is a different
+// job, not a second copy of that one.
 package macarchive
 
 import (

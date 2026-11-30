@@ -3,6 +3,7 @@ package extract
 import (
 	"archive/tar"
 	"archive/zip"
+	"bytes"
 	"compress/gzip"
 	"context"
 	"errors"
@@ -377,4 +378,36 @@ func TestRelativeAndHomeDest(t *testing.T) {
 
 	_, _, _, err = run(&extractAction{goos: runtime.GOOS}, archive, "relative-out", nil)
 	assert.ErrorContains(t, err, `extract(label="unpack"): dest: "relative-out" is not an absolute path`)
+}
+
+// Archive is what extract() runs; Go callers such as install_binary use it.
+func TestArchiveIsCallableFromGo(t *testing.T) {
+	dir := t.TempDir()
+	zipPath := filepath.Join(dir, "tool.zip")
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for name, body := range map[string]string{"tool-1.0/tool": "binary", "tool-1.0/README": "readme"} {
+		w, err := zw.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Deflate})
+		require.NoError(t, err)
+		_, err = w.Write([]byte(body))
+		require.NoError(t, err)
+	}
+	require.NoError(t, zw.Close())
+	require.NoError(t, os.WriteFile(zipPath, buf.Bytes(), 0o644))
+
+	dest := filepath.Join(dir, "out")
+	res, err := Archive(context.Background(), Request{Archive: zipPath, Dest: dest, Members: []string{"tool-1.0/tool"}})
+	require.NoError(t, err)
+	assert.True(t, res.Changed)
+	assert.Equal(t, []string{filepath.Join(dest, "tool-1.0", "tool")}, res.Paths)
+	assert.Equal(t, 1, res.Count)
+	assert.Equal(t, 2, res.Total)
+
+	// The same call again changes nothing, and a missing member is an error
+	// with no function name in it: callers add their own.
+	res, err = Archive(context.Background(), Request{Archive: zipPath, Dest: dest, Members: []string{"tool-1.0/tool"}})
+	require.NoError(t, err)
+	assert.False(t, res.Changed)
+	_, err = Archive(context.Background(), Request{Archive: zipPath, Dest: dest, Members: []string{"nope"}})
+	require.EqualError(t, err, `member "nope" not found in `+zipPath)
 }

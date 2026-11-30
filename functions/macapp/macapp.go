@@ -16,7 +16,6 @@ package macapp
 import (
 	"context"
 	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -108,16 +107,16 @@ func (a *appAction) Execute(inst *base.FunctionInstance) (*base.Result, error) {
 		dest = d
 	}
 
-	src, err := a.parseSource(source)
+	src, err := a.fetcher.ParseSource(source)
 	if err != nil {
 		return nil, errorf("%w", err)
 	}
 	app := ""
 	if a.kind == KindApp {
-		if src.local == "" || !strings.HasSuffix(src.local, ".app") {
+		if src.Local == "" || !strings.HasSuffix(src.Local, ".app") {
 			return nil, errorf("source must be a file:///path/to/Name.app, not %q", source)
 		}
-		app = strings.TrimSuffix(filepath.Base(src.local), ".app")
+		app = strings.TrimSuffix(filepath.Base(src.Local), ".app")
 	} else {
 		app = str("app")
 		if app == "" {
@@ -132,7 +131,7 @@ func (a *appAction) Execute(inst *base.FunctionInstance) (*base.Result, error) {
 	if !requireSig && !pinned {
 		return nil, errorf("with require_signature = False, pass sha256 or signature so something is verified")
 	}
-	if sig != "" && src.local != "" {
+	if sig != "" && src.Local != "" {
 		return nil, errorf("signature pins a download; for a file:// source use sha256")
 	}
 
@@ -189,12 +188,13 @@ func (a *appAction) Execute(inst *base.FunctionInstance) (*base.Result, error) {
 	var staged string
 	if a.kind == KindApp {
 		staged = filepath.Join(stage, app+".app")
-		if err := unpacker.Ditto(src.local, staged); err != nil {
+		if err := unpacker.Ditto(src.Local, staged); err != nil {
 			return nil, errorf("%w", err)
 		}
 	} else {
-		archive, err := a.obtain(inst, src, source, label, sum, sig, work)
-		if err != nil {
+		archive := filepath.Join(work, "download")
+		req := download.Request{Function: fn, Label: label, SHA256: sum, Signature: sig}
+		if _, err := a.fetcher.Obtain(inst.Ctx, src, req, a.checkStored, archive); err != nil {
 			return nil, err
 		}
 		format, err := macarchive.Sniff(archive)
@@ -240,93 +240,6 @@ func (a *appAction) Execute(inst *base.FunctionInstance) (*base.Result, error) {
 	}
 	msg := fmt.Sprintf("installed %s, signed by %q (notarized: %t; was: %s)", installed, s.Chain[0].Name, s.Notarized, why)
 	return &base.Result{Label: label, Success: true, Changed: true, Message: &msg, Return: s.Value()}, nil
-}
-
-// source is where an app comes from: a local path (from file://) or a remote
-// URL (https, s3, or http under --allow-insecure-http).
-type source struct {
-	local string // set for file://
-	url   string // set for remote
-}
-
-// parseSource reads install_mac_*()'s first argument.
-func (a *appAction) parseSource(raw string) (source, error) {
-	u, err := url.Parse(raw)
-	if err != nil || raw == "" {
-		return source{}, fmt.Errorf("source must be an https:// address or a file:// path, not %q", raw)
-	}
-	switch {
-	case u.Scheme == "file":
-		path := filePath(u)
-		if u.Host != "" || !filepath.IsAbs(path) {
-			return source{}, fmt.Errorf("a file:// source needs an absolute path, like file:///Users/me/Thing.dmg, not %q", raw)
-		}
-		if _, err := os.Stat(path); err != nil {
-			return source{}, err
-		}
-		return source{local: filepath.Clean(path)}, nil
-	case u.Scheme == "https" || u.Scheme == "s3":
-		return source{url: raw}, nil
-	case u.Scheme == "http" && a.fetcher.AllowsInsecureHTTP():
-		return source{url: raw}, nil
-	}
-	return source{}, fmt.Errorf("source must be an https:// address or a file:// path, not %q; http is refused unless starcm runs with --allow-insecure-http", raw)
-}
-
-// filePath is the local path a file:// URL names. On Windows file:///C:/x
-// parses as /C:/x, so the leading slash goes.
-func filePath(u *url.URL) string {
-	p := u.Path
-	if runtime.GOOS == "windows" && len(p) > 2 && p[0] == '/' && p[2] == ':' {
-		p = p[1:]
-	}
-	return filepath.FromSlash(p)
-}
-
-// obtain puts the archive in a private file under work and returns its path.
-// Remote sources go through the download Fetcher, the same machinery as
-// download(): the shared HTTP client, progress output and local store. A
-// pinned one is checked against its sha256 or signature; a floating one is
-// stored under its own hash and the code signature is the only trust anchor.
-func (a *appAction) obtain(inst *base.FunctionInstance, src source, rawSource, label, sum, sig, work string) (string, error) {
-	fn := a.kind.funcName()
-	errorf := func(format string, args ...any) error {
-		return fmt.Errorf("%s(label=%q): "+format, append([]any{fn, label}, args...)...)
-	}
-	archive := filepath.Join(work, "download")
-	from := src.local
-	if src.local == "" {
-		req := download.Request{Function: fn, Label: label, SHA256: sum}
-		var got download.Fetched
-		var err error
-		if sum != "" || sig != "" {
-			remote, err := download.ParseRemote(rawSource, sig, "", "")
-			if err != nil {
-				return "", errorf("%v", err)
-			}
-			req.FileName = remote.Name
-			if got, err = a.fetcher.FetchRemote(inst.Ctx, remote, req); err != nil {
-				return "", err
-			}
-		} else if got, err = a.fetcher.FetchUnpinned(inst.Ctx, rawSource, req); err != nil {
-			return "", err
-		}
-		if a.checkStored != nil {
-			if err := a.checkStored(got.Path); err != nil {
-				return "", errorf("%w", err)
-			}
-		}
-		from = got.Path
-	}
-	// A private copy, so what is checked is what is installed.
-	got, err := fileutils.CopyNew(from, archive, 0o600)
-	if err != nil {
-		return "", errorf("%w", err)
-	}
-	if src.local != "" && sum != "" && got != sum {
-		return "", errorf("%s has sha256 %s, not the expected %s", rawSource, got, sum)
-	}
-	return archive, nil
 }
 
 // archiveArgs are install_mac_dmg()'s and install_mac_zip()'s arguments.

@@ -1,0 +1,33 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "installbin",
+    srcs = ["installbin.go"],
+    importpath = "github.com/discentem/starcm/functions/installbin",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//functions/base",
+        "//functions/download",
+        "//functions/extract",
+        "//libraries/fileutils",
+        "//libraries/macsig",
+        "//libraries/shell",
+    ],
+)
+
+go_test(
+    name = "installbin_test",
+    srcs = ["installbin_test.go"],
+    embed = [":installbin"],
+    deps = [
+        "//functions/base",
+        "//functions/download",
+        "//libraries/local_store",
+        "//libraries/macsig",
+        "//libraries/shell",
+        "@com_github_spf13_afero//:afero",
+        "@com_github_stretchr_testify//assert",
+        "@com_github_stretchr_testify//require",
+        "@net_starlark_go//starlark",
+    ],
+)

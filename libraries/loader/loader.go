@@ -31,6 +31,7 @@ import (
 	starcmFile "github.com/discentem/starcm/functions/file"
 	starcmhere "github.com/discentem/starcm/functions/here"
 	starcminspect "github.com/discentem/starcm/functions/inspect"
+	starcminstallbin "github.com/discentem/starcm/functions/installbin"
 	starcmmacapp "github.com/discentem/starcm/functions/macapp"
 	starcmmacpkg "github.com/discentem/starcm/functions/macpkg"
 	starcmpathmod "github.com/discentem/starcm/functions/pathmod"
@@ -417,6 +418,7 @@ func Default(ctx context.Context, fsys afero.Fs, ex starcmshelllib.Executor, wor
 					"install_mac_app": starlark.NewBuiltin("install_mac_app", starcmmacapp.NewApp(ctx, fetcher, ex, starcmmacapp.WithStoreCheck(l.StoreCheck)).Function()),
 					"install_mac_dmg": starlark.NewBuiltin("install_mac_dmg", starcmmacapp.NewDMG(ctx, fetcher, ex, starcmmacapp.WithStoreCheck(l.StoreCheck)).Function()),
 					"install_mac_zip": starlark.NewBuiltin("install_mac_zip", starcmmacapp.NewZip(ctx, fetcher, ex, starcmmacapp.WithStoreCheck(l.StoreCheck)).Function()),
+					"install_binary":  starlark.NewBuiltin("install_binary", starcminstallbin.New(ctx, fetcher, ex, starcminstallbin.WithStoreCheck(l.StoreCheck)).Function()),
 					"is_signed_by":    starcmcheckmacsig.NewIsSignedBy(ctx, ex).Builtin(),
 					"extract": starlark.NewBuiltin(
 						"extract",
