@@ -207,7 +207,7 @@ type rig struct {
 	fetch *download.Fetcher
 }
 
-func newRig(t *testing.T, body []byte) *rig {
+func newRig(t *testing.T, body []byte, opts ...download.Option) *rig {
 	t.Helper()
 	r := &rig{t: t, mac: &fakeMac{}, body: body, dest: t.TempDir()}
 	client := &http.Client{Transport: roundTrip(func(req *http.Request) (*http.Response, error) {
@@ -219,10 +219,10 @@ func newRig(t *testing.T, body []byte) *rig {
 	})}
 	perms, err := localstore.NewPermissions()
 	require.NoError(t, err)
-	r.fetch = download.NewFetcher(afero.NewMemMapFs(), io.Discard,
+	r.fetch = download.NewFetcher(afero.NewMemMapFs(), io.Discard, append([]download.Option{
 		download.WithHTTPClient(client),
 		download.WithStore(localstore.Lazy(filepath.Join(t.TempDir(), "store"), perms)),
-	)
+	}, opts...)...)
 	return r
 }
 
@@ -243,7 +243,11 @@ func (r *rig) run(kw map[string]any) (*base.Result, error) {
 		}
 	}
 	a := &appAction{executor: r.mac, fetcher: r.fetch, goos: "darwin"}
-	return base.NewModule(context.Background(), "install_app", appArgs, a).Call(nil, starlark.Tuple{starlark.String(theURL)}, kwargs)
+	u := theURL
+	if v, ok := kw["__url"].(string); ok {
+		u = v
+	}
+	return base.NewModule(context.Background(), "install_app", appArgs, a).Call(nil, starlark.Tuple{starlark.String(u)}, kwargs)
 }
 
 func (r *rig) tagOf() string {
@@ -431,4 +435,33 @@ func TestCorruptCopyIsNeverInstalled(t *testing.T) {
 	require.ErrorContains(t, err, "does not match signer")
 	assert.Equal(t, "broken", r.tagOf(), "the old app was not replaced by the bad copy")
 	r.noLeftovers()
+}
+
+func TestHTTPNeedsTheFlag(t *testing.T) {
+	body := zipOf("Acme", acme, "yes")
+	httpURL := "http://mirror.internal/Acme.zip"
+	for name, pin := range map[string]map[string]any{
+		"pinned":   {"signer": acme, "sha256": sumOf(body), "__url": httpURL},
+		"floating": {"signer": acme, "__url": httpURL},
+	} {
+		t.Run(name+" refused by default", func(t *testing.T) {
+			r := newRig(t, body)
+			_, err := r.run(pin)
+			require.ErrorContains(t, err, "--allow-insecure-http")
+			assert.Zero(t, r.hits, "nothing was fetched")
+			entries, _ := os.ReadDir(r.dest)
+			assert.Empty(t, entries)
+		})
+		t.Run(name+" allowed with the flag", func(t *testing.T) {
+			r := newRig(t, body, download.AllowInsecureHTTP(true))
+			res, err := r.run(pin)
+			require.NoError(t, err)
+			assert.True(t, res.Changed)
+			assert.Equal(t, acme, r.tagOf())
+		})
+	}
+	// The signature is still checked over http.
+	r := newRig(t, zipOf("Acme", evil, "yes"), download.AllowInsecureHTTP(true))
+	_, err := r.run(map[string]any{"signer": acme, "__url": httpURL})
+	require.ErrorContains(t, err, "not the expected")
 }

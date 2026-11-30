@@ -109,6 +109,9 @@ type Loader struct {
 	// StoreOnly makes download() refuse save_to.
 	StoreOnly bool
 
+	// AllowInsecureHTTP lets install_app() use http:// URLs.
+	AllowInsecureHTTP bool
+
 	// StoreCheck verifies exec()'s cmd and args that name files in the
 	// local store. Nil means no check.
 	StoreCheck func(path string) error
@@ -287,6 +290,13 @@ func WithStoreOnly(storeOnly bool) LoaderOption {
 	}
 }
 
+// WithAllowInsecureHTTP is --allow-insecure-http.
+func WithAllowInsecureHTTP(allow bool) LoaderOption {
+	return func(l *Loader) {
+		l.AllowInsecureHTTP = allow
+	}
+}
+
 func WithStoreCheck(check func(path string) error) LoaderOption {
 	return func(l *Loader) {
 		l.StoreCheck = check
@@ -345,6 +355,7 @@ func Default(ctx context.Context, fsys afero.Fs, ex starcmshelllib.Executor, wor
 					starcmdownload.WithHTTPClient(httpClient),
 					starcmdownload.WithStore(l.Store),
 					starcmdownload.StoreOnly(l.StoreOnly),
+					starcmdownload.AllowInsecureHTTP(l.AllowInsecureHTTP),
 					starcmdownload.WithKeyring(l.Keyring),
 				)
 				return starlark.StringDict{
