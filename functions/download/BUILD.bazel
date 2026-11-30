@@ -6,6 +6,7 @@ go_library(
         "download.go",
         "remote.go",
         "s3.go",
+        "unpinned.go",
     ],
     importpath = "github.com/discentem/starcm/functions/download",
     visibility = ["//visibility:public"],
@@ -29,6 +30,7 @@ go_test(
         "download_test.go",
         "s3_test.go",
         "signature_test.go",
+        "unpinned_test.go",
     ],
     embed = [":download"],
     deps = [

@@ -10,7 +10,6 @@ package macapp
 import (
 	"context"
 	"fmt"
-	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -21,7 +20,6 @@ import (
 	"github.com/discentem/starcm/functions/base"
 	"github.com/discentem/starcm/functions/download"
 	"github.com/discentem/starcm/libraries/fileutils"
-	"github.com/discentem/starcm/libraries/httpclient"
 	"github.com/discentem/starcm/libraries/macarchive"
 	"github.com/discentem/starcm/libraries/macsig"
 	shelllib "github.com/discentem/starcm/libraries/shell"
@@ -31,7 +29,6 @@ type appAction struct {
 	executor shelllib.Executor
 	fetcher  *download.Fetcher
 	goos     string
-	client   *http.Client
 	// checkStored verifies path if it names a file in the local store.
 	checkStored func(path string) error
 }
@@ -139,30 +136,36 @@ func (a *appAction) Execute(inst *base.FunctionInstance) (*base.Result, error) {
 	}
 	defer os.RemoveAll(work)
 
-	// 1. Fetch. Pinned downloads go through the store; floating ones are
-	// fetched over https here, and the signature is the only trust anchor.
+	// 1. Fetch with the same machinery as download(): the shared HTTP
+	// client, progress output and local store. A pinned download is checked
+	// against its sha256 or signature; a floating one is stored under its
+	// own hash and the code signature is the only trust anchor.
 	archive := filepath.Join(work, "download")
+	req := download.Request{Function: "install_app", Label: label, SHA256: sum}
+	var got download.Fetched
 	if pinned {
 		remote, err := download.ParseRemote(rawURL, sig, "", "")
 		if err != nil {
 			return nil, errorf("%v", err)
 		}
-		got, err := a.fetcher.FetchRemote(inst.Ctx, remote, download.Request{
-			Function: "install_app", Label: label, FileName: remote.Name, SHA256: sum,
-		})
+		req.FileName = remote.Name
+		got, err = a.fetcher.FetchRemote(inst.Ctx, remote, req)
 		if err != nil {
 			return nil, err
 		}
-		if a.checkStored != nil {
-			if err := a.checkStored(got.Path); err != nil {
-				return nil, errorf("%w", err)
-			}
+	} else {
+		got, err = a.fetcher.FetchUnpinned(inst.Ctx, rawURL, req)
+		if err != nil {
+			return nil, err
 		}
-		// A private copy, so what is checked is what is installed.
-		if _, err := fileutils.CopyNew(got.Path, archive, 0o600); err != nil {
+	}
+	if a.checkStored != nil {
+		if err := a.checkStored(got.Path); err != nil {
 			return nil, errorf("%w", err)
 		}
-	} else if err := httpclient.Download(inst.Ctx, a.client, rawURL, archive); err != nil {
+	}
+	// A private copy, so what is checked is what is installed.
+	if _, err := fileutils.CopyNew(got.Path, archive, 0o600); err != nil {
 		return nil, errorf("%w", err)
 	}
 
@@ -238,10 +241,6 @@ func WithStoreCheck(check func(path string) error) Option {
 // for tests.
 func WithGOOS(goos string) Option { return func(a *appAction) { a.goos = goos } }
 
-// WithHTTPClient replaces the client floating downloads use, for tests.
-// The default is httpclient.Shared().
-func WithHTTPClient(c *http.Client) Option { return func(a *appAction) { a.client = c } }
-
 // New returns the install_app() builtin.
 //
 //	install_app(
@@ -251,7 +250,7 @@ func WithHTTPClient(c *http.Client) Option { return func(a *appAction) { a.clien
 //	    sha256 = "3a02...",            # optional: pin one build
 //	)
 func New(ctx context.Context, f *download.Fetcher, executor shelllib.Executor, opts ...Option) *base.Module {
-	a := &appAction{executor: executor, fetcher: f, goos: runtime.GOOS, client: httpclient.Shared()}
+	a := &appAction{executor: executor, fetcher: f, goos: runtime.GOOS}
 	for _, opt := range opts {
 		opt(a)
 	}

@@ -19,7 +19,7 @@ install_app(
     app               = "Ghostty",                            # optional: bundle name, defaults to label
     signer            = "Developer ID Application: Mitchell Hashimoto (24VZTF6M5V)",  # required
     sha256            = "3a02075d...",     # optional: pin one build (or signature = "...sig")
-    require_signature  = True,    # default; False needs sha256 or signature and no signer
+    require_signature = True,    # default; False needs sha256 or signature and no signer
     require_notarized = False,   # default: notarization is reported, not enforced
     dest              = "/Applications",
     label             = "Ghostty",         # required; also the bundle name unless app is given
@@ -47,11 +47,12 @@ hasn't notarized, it then fails).
    Developer ID chain, exact name and Team ID, unmodified; notarized too if
    `require_notarized = True`), stop:
    `changed = False`.
-2. Fetch. With `sha256` or `signature` the file goes through the
-   [local store](download.md#the-local-store) and is re-hashed. Without
-   either, the URL is a floating "latest" and is fetched over https only
-   (redirects to http are refused); the code signature is then the only
-   trust anchor.
+2. Fetch, with the same machinery as [download](download.md): the shared HTTP
+   client and the [local store](download.md#the-local-store). With `sha256` or
+   `signature` the file is checked against that pin. Without either, the URL
+   is a floating "latest" (https only, no redirects to http): the file is
+   stored under its own sha256, fetched again on every run that needs it, and
+   the code signature is the only trust anchor.
 3. Unpack into a private directory. The format comes from the file's
    bytes (zip or disk image), so URLs needn't end in an extension.
 4. Verify the **staged** copy. A mismatch stops the run before `dest` is

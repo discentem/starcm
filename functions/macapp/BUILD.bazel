@@ -9,7 +9,6 @@ go_library(
         "//functions/base",
         "//functions/download",
         "//libraries/fileutils",
-        "//libraries/httpclient",
         "//libraries/macarchive",
         "//libraries/macsig",
         "//libraries/shell",
