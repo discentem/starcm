@@ -59,5 +59,5 @@ print(is_signed_by("/Applications/NoSuchApp.app", SIGNER))
 
 ```scrut
 $ starcm is_signed_by.star 2>&1 | grep -E '^(False|Error)'
-(False|Error in is_signed_by: is_signed_by\(\) only works on macOS) (regex)
+(False|Error in is_signed_by: is_signed_by: is_signed_by\(\) only works on macOS) (regex)
 ```

@@ -470,7 +470,13 @@ func TestHTTPNeedsTheFlag(t *testing.T) {
 }
 
 // fileURL is a file:// source for a path.
-func fileURL(p string) string { return "file://" + p }
+func fileURL(p string) string {
+	p = filepath.ToSlash(p)
+	if !strings.HasPrefix(p, "/") {
+		p = "/" + p // C:/x becomes /C:/x
+	}
+	return "file://" + p
+}
 
 func TestFileSources(t *testing.T) {
 	// A local disk image, pinned by sha256 (no network at all).
