@@ -411,3 +411,34 @@ func TestArchiveIsCallableFromGo(t *testing.T) {
 	_, err = Archive(context.Background(), Request{Archive: zipPath, Dest: dest, Members: []string{"nope"}})
 	require.EqualError(t, err, `member "nope" not found in `+zipPath)
 }
+
+func TestArchiveFind(t *testing.T) {
+	dir := t.TempDir()
+	zipPath := filepath.Join(dir, "tool.zip")
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for _, name := range []string{"./tool-1.0/tool", "tool-1.0/README", "tool-1.0/docs/README"} {
+		w, err := zw.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Deflate})
+		require.NoError(t, err)
+		_, err = w.Write([]byte(name))
+		require.NoError(t, err)
+	}
+	require.NoError(t, zw.Close())
+	require.NoError(t, os.WriteFile(zipPath, buf.Bytes(), 0o644))
+	ctx := context.Background()
+
+	// "./tool-1.0/tool" is matched as "tool-1.0/tool".
+	res, err := Archive(ctx, Request{Archive: zipPath, Dest: filepath.Join(dir, "a"), Find: "*/tool"})
+	require.NoError(t, err)
+	assert.Equal(t, []string{filepath.Join(dir, "a", "tool-1.0", "tool")}, res.Paths)
+
+	_, err = Archive(ctx, Request{Archive: zipPath, Dest: filepath.Join(dir, "b"), Find: "**/README"})
+	assert.ErrorContains(t, err, "matches 2 files")
+	_, err = Archive(ctx, Request{Archive: zipPath, Dest: filepath.Join(dir, "c"), Find: "nope"})
+	assert.ErrorContains(t, err, `no file in`)
+	_, err = Archive(ctx, Request{Archive: zipPath, Dest: filepath.Join(dir, "d"), Find: "[", Members: nil})
+	assert.Error(t, err)
+	_, err = Archive(ctx, Request{Archive: zipPath, Dest: filepath.Join(dir, "e"), Find: "**/tool", Members: []string{"x"}})
+	assert.ErrorContains(t, err, "not both")
+	assert.NoDirExists(t, filepath.Join(dir, "b"), "nothing is written when the match is ambiguous")
+}

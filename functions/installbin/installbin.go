@@ -1,5 +1,5 @@
 // Package installbin implements install_binary(), which installs a
-// command-line tool from a release archive (or a bare file) to a path.
+// command-line tool from a release archive (or a bare file) as a file.
 //
 // It is the one-call form of download(), extract() and file(source = ...):
 // the same Fetcher gets the file, the same extract code unpacks it, and, on
@@ -51,7 +51,7 @@ func (a *binAction) Execute(inst *base.FunctionInstance) (*base.Result, error) {
 	}
 
 	source, _ := base.Get[string](inst, "source")
-	member, _ := base.Get[string](inst, "member")
+	glob, _ := base.Get[string](inst, "extract")
 	sum, _ := base.Get[string](inst, "sha256")
 	sum = strings.ToLower(sum)
 	sig, _ := base.Get[string](inst, "signature")
@@ -84,7 +84,7 @@ func (a *binAction) Execute(inst *base.FunctionInstance) (*base.Result, error) {
 	if m, ok := base.Get[int64](inst, "mode"); ok {
 		mode = os.FileMode(m) & os.ModePerm
 	}
-	dest, _, err := inst.AbsPath("path")
+	dest, _, err := inst.AbsPath("install_as")
 	if err != nil {
 		return nil, err
 	}
@@ -97,11 +97,11 @@ func (a *binAction) Execute(inst *base.FunctionInstance) (*base.Result, error) {
 		return nil, errorf("signature pins a download; for a file:// source use sha256")
 	}
 	archive := isArchive(src.Name())
-	if archive && member == "" {
-		return nil, errorf("%s is an archive: name the file to install with member", src.Name())
+	if archive && glob == "" {
+		return nil, errorf("%s is an archive: say which file to extract with extract = \"...\", a name or glob such as \"**/tool\"", src.Name())
 	}
-	if !archive && member != "" {
-		return nil, errorf("member is for archives (.zip, .tar.gz, .tgz); %s isn't one", src.Name())
+	if !archive && glob != "" {
+		return nil, errorf("extract is for archives (.zip, .tar.gz, .tgz); %s isn't one", src.Name())
 	}
 
 	// check says whether the file at p is acceptable: signed by the signer.
@@ -163,7 +163,7 @@ func (a *binAction) Execute(inst *base.FunctionInstance) (*base.Result, error) {
 	staged := fetched
 	if archive {
 		res, err := extract.Archive(inst.Ctx, extract.Request{
-			Archive: fetched, Dest: filepath.Join(work, "unpacked"), Members: []string{member},
+			Archive: fetched, Dest: filepath.Join(work, "unpacked"), Find: glob,
 		})
 		if err != nil {
 			return nil, errorf("%w", err)
@@ -257,8 +257,8 @@ func modeMatches(path string, mode os.FileMode) bool {
 
 var binArgs = []base.ArgPair{
 	base.Arg[string]("source"),
-	base.Arg[string]("path"),
-	base.OptionalArg[string]("member"),
+	base.Arg[string]("install_as"),
+	base.OptionalArg[string]("extract"),
 	base.OptionalArg[string]("sha256"),
 	base.OptionalArg[string]("signature"),
 	base.OptionalArg[string]("signer"),
@@ -283,7 +283,7 @@ func WithGOOS(goos string) Option { return func(a *binAction) { a.goos = goos } 
 //
 //	install_binary(
 //	    "https://github.com/jj-vcs/jj/releases/download/v0.47.1/jj-v0.47.1-aarch64-apple-darwin.tar.gz",
-//	    member = "./jj", sha256 = "5012...", path = "~/.local/bin/jj", label = "jj",
+//	    extract = "**/jj", sha256 = "5012...", install_as = "~/.local/bin/jj", label = "jj",
 //	)
 func New(ctx context.Context, f *download.Fetcher, executor shelllib.Executor, opts ...Option) *base.Module {
 	a := &binAction{executor: executor, fetcher: f, goos: runtime.GOOS}

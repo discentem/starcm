@@ -23,6 +23,7 @@ import (
 	"strings"
 
 	"github.com/discentem/starcm/functions/base"
+	"github.com/discentem/starcm/libraries/globmatch"
 	"go.starlark.net/starlark"
 )
 
@@ -195,6 +196,11 @@ type Request struct {
 	// Members, when non-nil, limits the extraction to these files, named
 	// exactly as the archive spells them. A name the archive lacks is an error.
 	Members []string
+	// Find, instead of Members, selects the one file whose name matches this
+	// glob (see libraries/globmatch: "jj", "*/tool", "**/bin/tool"). It is an
+	// error if none or several match. Names are matched cleaned, so "./jj"
+	// is "jj".
+	Find string
 }
 
 // Result is what an extraction did.
@@ -216,6 +222,14 @@ func Archive(ctx context.Context, req Request) (Result, error) {
 }
 
 func archive(ctx context.Context, goos string, req Request) (Result, error) {
+	if req.Find != "" && req.Members != nil {
+		return Result{}, errors.New("pass members or find, not both")
+	}
+	if req.Find != "" {
+		if err := globmatch.Validate(req.Find); err != nil {
+			return Result{}, fmt.Errorf("find %q: %w", req.Find, err)
+		}
+	}
 	var members map[string]bool
 	if req.Members != nil {
 		members = map[string]bool{}
@@ -243,6 +257,26 @@ func archive(ctx context.Context, goos string, req Request) (Result, error) {
 	have := map[string]bool{}
 	for _, e := range files {
 		have[e.raw] = true
+	}
+	if req.Find != "" {
+		var matches []string
+		for _, e := range files {
+			if ok, _ := globmatch.Match(req.Find, e.name); ok {
+				matches = append(matches, e.raw)
+			}
+		}
+		switch {
+		case len(matches) == 0:
+			return Result{}, fmt.Errorf("no file in %s matches %q", req.Archive, req.Find)
+		case len(matches) > 1:
+			shown := matches
+			if len(shown) > 5 {
+				shown = append(append([]string{}, shown[:5]...), "...")
+			}
+			return Result{}, fmt.Errorf("%q matches %d files in %s: %s", req.Find, len(matches), req.Archive, strings.Join(shown, ", "))
+		}
+		req.Members = matches
+		members = map[string]bool{matches[0]: true}
 	}
 	for _, m := range req.Members {
 		if !have[m] {

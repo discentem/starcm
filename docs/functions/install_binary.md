@@ -3,7 +3,7 @@
 [← All functions](../README.md)
 
 Use `install_binary` to install a command-line tool from a release archive, or
-a bare file, to a path. It is [download](download.md),
+a bare file, as a file at `install_as`. It is [download](download.md),
 [extract](extract.md) and [file](file.md) in one call, and it works on every
 OS. It does the same checks those do, and adds idempotence: an installed tool
 that is already right is left alone.
@@ -15,13 +15,16 @@ load("starcm", "install_binary")
 
 install_binary(
     "https://github.com/jj-vcs/jj/releases/download/v0.47.1/jj-v0.47.1-aarch64-apple-darwin.tar.gz",  # source, required
-    path   = "~/.local/bin/jj",     # required: where the tool goes
-    member = "./jj",                # the file inside an archive; leave out for a bare file
-    sha256 = "50129b52...",         # a pin: sha256, or signature = "...sig"
-    signer = "Developer ID Application: Example Corp (ABCDE12345)",  # macOS: or this instead of a pin
-    mode   = 0o755,                 # default
-    label  = "jj",
+    extract    = "**/jj",          # an archive: the file in it to take (a name or a glob)
+    sha256     = "50129b52...",    # a pin: sha256, or signature = "...sig"
+    signer     = "Developer ID Application: Example Corp (ABCDE12345)",  # macOS: or this instead of a pin
+    install_as = "~/.local/bin/jj",# required: the installed file
+    mode       = 0o755,            # default
+    label      = "jj",
 )
+
+# A bare file needs no extract, and nothing is unpacked:
+install_binary("https://example.com/releases/mytool", sha256 = "...", install_as = "~/.local/bin/mytool", label = "mytool")
 ```
 
 ## Arguments
@@ -29,8 +32,8 @@ install_binary(
 | Argument | Type | Default | Description |
 | --- | --- | --- | --- |
 | `source` | string | required | Where it comes from: `https://`, `s3://`, or `file:///absolute/path`. `http://` only under [--allow-insecure-http](../cli.md#--allow-insecure-http). |
-| `path` | string | required | The installed file. Parent directories are created. |
-| `member` | string | none | For a `.zip`, `.tar.gz` or `.tgz`: the file to install, named exactly as the archive spells it. Required for an archive, and an error for anything else. |
+| `install_as` | string | required | The installed file, as a full path (`~` expands). This is a file, not a directory. Parent directories are created. |
+| `extract` | string | see below | For a `.zip`, `.tar.gz` or `.tgz`: the file in the archive to install, as a name or a glob. |
 | `sha256` | string | see below | Pin the download to one build. |
 | `signature` | string | see below | Pin it by a [starcm signature](../cli.md#--trusted-keys-dir) instead. Not for `file://` sources. |
 | `signer` | string | see below | macOS only: the `Developer ID Application: Name (TEAMID)` that must have signed the tool. |
@@ -38,6 +41,29 @@ install_binary(
 | `mode` | int | `0o755` | The installed file's permissions (not compared on Windows). |
 
 `install_binary` also takes the [common arguments](../common-functionality.md#common-arguments).
+
+## Archives and `extract`
+
+A release archive usually holds more than the tool: a license, a readme,
+maybe a folder named for the version. `extract` says which file to take, and
+it is required for a `.zip`, `.tar.gz` or `.tgz` source. A bare file takes no
+`extract`, and giving one is an error. Nothing is guessed.
+
+`extract` is a glob matched against the names of the files in the archive,
+with `/` between folders:
+
+| Pattern | Matches |
+| --- | --- |
+| `tool-1.0/tool` | exactly that file |
+| `*/tool` | `tool` in any one folder, whatever it is named |
+| `**/tool` | `tool` at any depth, including the top |
+| `tool-*/bin/tool` | `*`, `?` and `[a-z]` work within a name |
+
+A name is matched with any leading `./` removed, so `jj` matches an entry
+the archive spells `./jj`. The pattern must match exactly one file: none, or
+several, is an error that names what it found. The unpacking is done by the
+same code as [extract](extract.md), with the same safety checks (no path
+escapes, no symbolic links).
 
 ## Trusting what is installed
 
@@ -54,15 +80,14 @@ Leaving out both is an error.
 
 ## How it works
 
-1. With `signer`: if the file at `path` already passes, stop. Nothing is fetched.
+1. With `signer`: if the file at `install_as` already passes, stop. Nothing is fetched.
 2. Get the source with the same machinery as [download](download.md): the shared
    HTTP client and the [local store](download.md#the-local-store). A `file://` source is
    copied.
-3. For an archive, unpack `member` with [extract](extract.md)'s own code, so it has the
-   same safety checks (no path escapes, no symbolic links).
-4. With only a pin: if `path` already holds the same bytes and permissions, stop.
-5. Verify the unpacked file (with `signer`), copy it next to `path`, verify the copy, then
-   rename it into place. A failure leaves the previous file.
+3. For an archive, unpack the one file `extract` selects.
+4. With only a pin: if `install_as` already holds the same bytes and permissions, stop.
+5. Verify the unpacked file (with `signer`), copy it next to `install_as`, verify the copy,
+   then rename it into place. A failure leaves the previous file.
 
 `what_if` reports what would be installed without changing anything.
 
@@ -97,13 +122,15 @@ $ store="$TMPDIR/store"; case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) store_root=
 load("starcm", "install_binary", "vars")
 
 # tool-1.0.tar.gz is served by the test server; sha256 is what authenticates it.
-# Name the file inside the archive with member, and where to put it with path.
+# It is an archive, so extract says which file in it to take: a name or a glob.
+# The folder's name changes with each release, so a glob is steadier than
+# "tool-1.0/tool".
 r = install_binary(
     "http://localhost:8000/examples/extract/files/tool-1.0.tar.gz",
-    member = "tool-1.0/tool",
-    sha256 = "bb438d86f1fc5c8d8747b30e378f5024f9ed4fd770cea6d0868075233216fb50",
-    path   = vars["bin_dir"] + "/tool",
-    label  = "tool",
+    extract    = "*/tool",
+    sha256     = "bb438d86f1fc5c8d8747b30e378f5024f9ed4fd770cea6d0868075233216fb50",
+    install_as = vars["bin_dir"] + "/tool",
+    label      = "tool",
 )
 print("changed=%s" % r.changed)
 ```
@@ -137,11 +164,11 @@ load("starcm", "install_binary", "vars")
 
 install_binary(
     "http://localhost:8000/examples/extract/files/tool-1.0.zip",
-    member = "tool-1.0/tool",
-    sha256 = "da3bf2e6a81a33c97858840bdfc119be2c127638e62595e18130af760d51a7f9",
-    path   = vars["bin_dir"] + "/zip-tool",
-    mode   = 0o700,
-    label  = "zip tool",
+    extract    = "tool-1.0/tool",
+    sha256     = "da3bf2e6a81a33c97858840bdfc119be2c127638e62595e18130af760d51a7f9",
+    install_as = vars["bin_dir"] + "/zip-tool",
+    mode       = 0o700,
+    label      = "zip tool",
 )
 ```
 
@@ -162,10 +189,10 @@ load("starcm", "install_binary", "vars")
 path = vars["archive"]
 install_binary(
     "file://" + path if path.startswith("/") else "file:///" + path,
-    member = "tool-1.0/tool",
-    sha256 = "bb438d86f1fc5c8d8747b30e378f5024f9ed4fd770cea6d0868075233216fb50",
-    path   = vars["bin_dir"] + "/from-file",
-    label  = "from file",
+    extract    = "*/tool",
+    sha256     = "bb438d86f1fc5c8d8747b30e378f5024f9ed4fd770cea6d0868075233216fb50",
+    install_as = vars["bin_dir"] + "/from-file",
+    label      = "from file",
 )
 ```
 
@@ -182,9 +209,9 @@ load("starcm", "install_binary", "vars")
 
 install_binary(
     "http://localhost:8000/examples/extract/files/tool-1.0.tar.gz",
-    member = "tool-1.0/tool",
-    path   = vars["bin_dir"] + "/tool",
-    label  = "tool",
+    extract    = "*/tool",
+    install_as = vars["bin_dir"] + "/tool",
+    label      = "tool",
 )
 ```
 
@@ -204,10 +231,10 @@ load("starcm", "install_binary", "vars")
 
 install_binary(
     "http://localhost:8000/examples/extract/files/tool-1.0.tar.gz",
-    member = "tool-1.0/tool",
-    sha256 = "0000000000000000000000000000000000000000000000000000000000000000",
-    path   = vars["bin_dir"] + "/tool",
-    label  = "tool",
+    extract    = "*/tool",
+    sha256     = "0000000000000000000000000000000000000000000000000000000000000000",
+    install_as = vars["bin_dir"] + "/tool",
+    label      = "tool",
 )
 ```
 
@@ -217,24 +244,89 @@ Error in install_binary: expected sha256 hash 0000000000000000000000000000000000
 0
 ```
 
-### The member must be in the archive
+### An archive needs extract
 
 ```python
-# examples/install_binary/missing_member.star
+# examples/install_binary/no_extract.star
 load("starcm", "install_binary", "vars")
 
+# An archive with no extract: which file in it is the tool?
 install_binary(
     "http://localhost:8000/examples/extract/files/tool-1.0.tar.gz",
-    member = "tool-1.0/nope",
-    sha256 = "bb438d86f1fc5c8d8747b30e378f5024f9ed4fd770cea6d0868075233216fb50",
-    path   = vars["bin_dir"] + "/tool",
-    label  = "tool",
+    sha256     = "bb438d86f1fc5c8d8747b30e378f5024f9ed4fd770cea6d0868075233216fb50",
+    install_as = vars["bin_dir"] + "/tool",
+    label      = "tool",
 )
 ```
 
 ```scrut
-$ starcm --allow-insecure-http --store-dir "$store" --var bin_dir="$managed/none" missing_member.star 2>&1 | grep '^Error'
-Error in install_binary: install_binary\(label="tool"\): member "tool-1.0/nope" not found in .*tool-1\.0\.tar\.gz (regex)
+$ starcm --allow-insecure-http --store-dir "$store" --var bin_dir="$managed/none" no_extract.star 2>&1 | grep '^Error'
+Error in install_binary: install_binary(label="tool"): tool-1.0.tar.gz is an archive: say which file to extract with extract = "...", a name or glob such as "**/tool"
+```
+
+### A bare file takes no extract
+
+```python
+# examples/install_binary/extract_on_bare.star
+load("starcm", "install_binary", "vars")
+
+# Makefile isn't an archive, so there is nothing to extract from.
+install_binary(
+    "http://localhost:8000/Makefile",
+    extract    = "tool",
+    sha256     = "0000000000000000000000000000000000000000000000000000000000000000",
+    install_as = vars["bin_dir"] + "/tool",
+    label      = "tool",
+)
+```
+
+```scrut
+$ starcm --allow-insecure-http --store-dir "$store" --var bin_dir="$managed/none" extract_on_bare.star 2>&1 | grep '^Error'
+Error in install_binary: install_binary(label="tool"): extract is for archives (.zip, .tar.gz, .tgz); Makefile isn't one
+```
+
+### extract must match a file
+
+```python
+# examples/install_binary/no_match.star
+load("starcm", "install_binary", "vars")
+
+install_binary(
+    "http://localhost:8000/examples/extract/files/tool-1.0.tar.gz",
+    extract    = "*/nope",
+    sha256     = "bb438d86f1fc5c8d8747b30e378f5024f9ed4fd770cea6d0868075233216fb50",
+    install_as = vars["bin_dir"] + "/tool",
+    label      = "tool",
+)
+```
+
+```scrut
+$ starcm --allow-insecure-http --store-dir "$store" --var bin_dir="$managed/none" no_match.star 2>&1 | grep '^Error'
+Error in install_binary: install_binary\(label="tool"\): no file in .*tool-1\.0\.tar\.gz matches "\*/nope" (regex)
+```
+
+### extract must match only one file
+
+Several matches is an error that lists them, so the wrong file is never
+installed.
+
+```python
+# examples/install_binary/several_matches.star
+load("starcm", "install_binary", "vars")
+
+# **/*.txt matches two files in this archive, so nothing is guessed.
+install_binary(
+    "http://localhost:8000/examples/extract/files/tool-1.0.tar.gz",
+    extract    = "**/*.txt",
+    sha256     = "bb438d86f1fc5c8d8747b30e378f5024f9ed4fd770cea6d0868075233216fb50",
+    install_as = vars["bin_dir"] + "/tool",
+    label      = "tool",
+)
+```
+
+```scrut
+$ starcm --allow-insecure-http --store-dir "$store" --var bin_dir="$managed/none" several_matches.star 2>&1 | grep '^Error'
+Error in install_binary: install_binary\(label="tool"\): "\*\*/\*\.txt" matches 2 files in .*tool-1\.0\.tar\.gz: tool-1\.0/README\.txt, tool-1\.0/docs/LICENSE\.txt (regex)
 ```
 
 ### A signer needs its Team ID
@@ -245,10 +337,10 @@ load("starcm", "install_binary", "vars")
 
 install_binary(
     "http://localhost:8000/examples/extract/files/tool-1.0.tar.gz",
-    member = "tool-1.0/tool",
-    signer = "Acme",
-    path   = vars["bin_dir"] + "/tool",
-    label  = "tool",
+    extract    = "*/tool",
+    signer     = "Acme",
+    install_as = vars["bin_dir"] + "/tool",
+    label      = "tool",
 )
 ```
 
