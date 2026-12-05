@@ -1,0 +1,26 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "appendline",
+    srcs = ["appendline.go"],
+    importpath = "github.com/discentem/starcm/functions/appendline",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//functions/base",
+        "//libraries/diffutils",
+        "@com_github_spf13_afero//:afero",
+    ],
+)
+
+go_test(
+    name = "appendline_test",
+    srcs = ["appendline_test.go"],
+    embed = [":appendline"],
+    deps = [
+        "@com_github_spf13_afero//:afero",
+        "@com_github_stretchr_testify//assert",
+        "@com_github_stretchr_testify//require",
+        "@net_starlark_go//starlark",
+        "@net_starlark_go//syntax",
+    ],
+)

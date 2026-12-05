@@ -21,6 +21,7 @@ import (
 	"go.starlark.net/starlarkstruct"
 	"go.starlark.net/syntax"
 
+	starcmappend "github.com/discentem/starcm/functions/appendline"
 	starcmcheckmacsig "github.com/discentem/starcm/functions/checkmacsig"
 	starcmchecksum "github.com/discentem/starcm/functions/checksum"
 	starcmdate "github.com/discentem/starcm/functions/date"
@@ -386,6 +387,10 @@ func Default(ctx context.Context, fsys afero.Fs, ex starcmshelllib.Executor, wor
 							starcmFile.WithStoreCheck(l.StoreCheck),
 							starcmFile.WithExecutor(ex),
 						).Function(),
+					),
+					"append": starlark.NewBuiltin(
+						"append",
+						starcmappend.New(ctx, fsys).Function(),
 					),
 					"template": starlark.NewBuiltin(
 						"template",

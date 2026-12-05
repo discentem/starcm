@@ -49,6 +49,7 @@ All of these functions can be enhanced by:
 | [install_binary](functions/install_binary.md) | Install a command-line tool from a release archive or a bare file, pinned by sha256 or, on macOS, checked against its code signature. Idempotent. |
 | [exec](functions/exec.md) | Run a command, with extra environment variables if you like, capture its output and check its exit code. |
 | [file](functions/file.md) | Create a file with given content or as a copy of another file (optionally only if it's signed by the macOS developer you name), or delete it. |
+| [append](functions/append.md) | Make sure a file has a line, at the end or above another line. The rest of the file is left alone. |
 | [extract](functions/extract.md) | Unpack a `.zip`, `.tar.gz` or `.tgz` archive, refusing entries that would escape the destination. |
 | [template](functions/template.md) | Render a Jinja2-style template to a file. |
 | [install_mac_pkg](functions/install_mac_pkg.md) | Install a macOS `.pkg` only if it's signed by the certificate you pin. |

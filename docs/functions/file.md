@@ -47,12 +47,13 @@ file(
 | `signer` | string | none | With `source`, macOS only: the signing certificate's name, as [check_mac_signature](check_mac_signature.md#finding-the-signer) describes. The copy is installed only if it passes the same checks. |
 | `require_notarized` | bool | `True` | With `signer`: refuse a source Apple hasn't notarized. |
 | `action` | string | `"create"` | `"create"` makes the file match `content` or `source`; `"delete"` removes it. |
-| `mode` | int | `0o644` | With `content`: permissions for a newly created file; an existing file's permissions are left alone. With `source`: the copy's permissions, set every time; they default to the source's. |
+| `mode` | int | none | Permissions, such as `0o755`. When given, they're enforced on every run: a file with the right content and the wrong permissions is changed. Without it, a new file gets `0o644` and an existing file's permissions are left alone. With `source`, they default to the source's and are always enforced. Ignored with `content` on Windows. |
 | `create_dirs` | bool | `False` | Create missing parent directories. Without it, a missing parent directory fails the run. |
 
 `file` also takes the [common arguments](../common-functionality.md#common-arguments): `label`
 (required), `only_if`, `not_if`, `timeout` and
-`what_if`. `what_if` has no effect.
+`what_if`. With `what_if = True`, nothing is created, changed or deleted: see
+[Preview a change](#preview-a-change).
 
 ## Returns
 
@@ -61,8 +62,8 @@ A [starcm_result](../common-functionality.md#starcm_result):
 | Field | Value |
 | --- | --- |
 | `success` | `True` |
-| `changed` | `True` when the file was written or deleted (with `source`: copied, or its mode changed) |
-| `message` | One of `created file "<abs path>"`, `file "<abs path>" already exists with correct content`, `copied "<abs source>" to "<abs path>"`, `file "<abs path>" already matches "<abs source>"`, `deleted file "<abs path>"` or `file "<abs path>" does not exist` |
+| `changed` | `True` when the file was written or deleted, or its mode changed (with `source`: copied, or its mode changed) |
+| `message` | One of `created file "<abs path>"`, `changed mode of file "<abs path>"`, `file "<abs path>" already exists with correct content`, `copied "<abs source>" to "<abs path>"`, `file "<abs path>" already matches "<abs source>"`, `deleted file "<abs path>"`, `file "<abs path>" does not exist`, or under `what_if` one starting `would` |
 | `value` | With `signer`, the same `mac_signature` struct [check_mac_signature](check_mac_signature.md#returns) returns, its `sha256` being the copy's. Otherwise `None`. |
 
 ## Examples
@@ -353,6 +354,79 @@ $ starcm --var managed_dir="$managed" --var source="$PWD/ls-tampered" install_si
 Error in file: file\(label="install tool"\): (.*ls-tampered: codesign --verify: exit status 1|signer only works on macOS) (regex)
 bin/tool unchanged
 nothing left behind
+```
+
+### Enforce permissions
+
+```python
+# examples/file/mode.star
+load("starcm", "file", "vars")
+
+r = file(
+    label   = "run script",
+    path    = vars["managed_dir"] + "/run.sh",
+    content = "#!/bin/sh\n",
+    mode    = 0o755,
+)
+print("changed=%s" % r.changed)
+```
+
+The second run finds the content right and the permissions wrong, and fixes
+them:
+
+```scrut
+$ starcm --var managed_dir="$managed" mode.star 2>/dev/null && chmod 644 run.sh && starcm --var managed_dir="$managed" mode.star 2>/dev/null
+changed=True
+changed=* (glob)
+```
+
+### See what changed
+
+Every run that changes something logs it to stderr: what was done, any change
+of permissions and, for text files up to 1 MiB, a unified diff. `message` is
+only the first of those lines. The diff shows the file's content, so don't
+manage secrets with `file` where the log is kept.
+
+### Preview a change
+
+With `what_if = True`, `file` logs the same diff and writes nothing. `changed`
+is what a real run would report, and `message` starts with `would create
+file`, `would update file`, `would change mode of file`, `would delete file`
+or `would copy`.
+
+The checks still run, so a `what_if` run fails where a real one would, such as
+on a wrong `sha256` or a missing parent directory without `create_dirs`. A
+difference only in the newline at the end of the file shows no diff.
+
+```python
+# examples/file/what_if.star
+load("starcm", "file", "vars")
+
+r = file(
+    label   = "preview settings",
+    path    = vars["managed_dir"] + "/preview.conf",
+    content = "server = https://config.example.com\nchannel = beta\n",
+    what_if = True,
+)
+print("changed=%s" % r.changed)
+```
+
+```scrut {output_stream: combined}
+$ printf 'server = https://config.example.com\nchannel = stable\n' > preview.conf && starcm --var managed_dir="$managed" what_if.star
+INFO: [preview settings]: would update file "*preview.conf" (glob)
+@@ -1,2 +1,2 @@
+ server = https://config.example.com
+-channel = stable
++channel = beta
+changed=True
+```
+
+The file is as it was:
+
+```scrut
+$ cat preview.conf
+server = https://config.example.com
+channel = stable
 ```
 
 ## Errors and edge cases

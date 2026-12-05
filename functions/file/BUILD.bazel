@@ -12,9 +12,11 @@ go_library(
         "//functions/base",
         "//libraries/diffutils",
         "//libraries/fileutils",
+        "//libraries/logging",
         "//libraries/macsig",
         "//libraries/sha256",
         "//libraries/shell",
+        "@com_github_google_deck//:deck",
         "@com_github_spf13_afero//:afero",
         "@net_starlark_go//starlark",
         "@net_starlark_go//starlarkstruct",
@@ -23,7 +25,10 @@ go_library(
 
 go_test(
     name = "file_test",
-    srcs = ["copy_test.go"],
+    srcs = [
+        "copy_test.go",
+        "whatif_test.go",
+    ],
     data = ["//libraries/macsig:testdata"],
     embed = [":file"],
     deps = [
