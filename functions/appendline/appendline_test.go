@@ -2,6 +2,8 @@ package appendline
 
 import (
 	"context"
+	"path/filepath"
+	"strconv"
 	"testing"
 
 	"github.com/spf13/afero"
@@ -15,6 +17,11 @@ func run(t *testing.T, fsys afero.Fs, expr string) (starlark.Value, error) {
 	t.Helper()
 	env := starlark.StringDict{"append": starlark.NewBuiltin("append", New(context.Background(), fsys).Function())}
 	return starlark.EvalOptions(&syntax.FileOptions{}, &starlark.Thread{}, "test.star", expr, env)
+}
+
+// testPath is an absolute path on any OS, which "/f" isn't on Windows.
+func testPath(t *testing.T) string {
+	return filepath.Join(t.TempDir(), "f")
 }
 
 func TestAppend(t *testing.T) {
@@ -33,13 +40,14 @@ func TestAppend(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			fsys := afero.NewMemMapFs()
-			require.NoError(t, afero.WriteFile(fsys, "/f", []byte(c.start), 0o644))
+			path := testPath(t)
+			require.NoError(t, afero.WriteFile(fsys, path, []byte(c.start), 0o644))
 			// Twice: a second run must not add the line again.
 			for range 2 {
-				_, err := run(t, fsys, `append(label = "x", path = "/f", `+c.args+`)`)
+				_, err := run(t, fsys, `append(label = "x", path = `+strconv.Quote(path)+`, `+c.args+`)`)
 				require.NoError(t, err)
 			}
-			got, err := afero.ReadFile(fsys, "/f")
+			got, err := afero.ReadFile(fsys, path)
 			require.NoError(t, err)
 			assert.Equal(t, c.want, string(got))
 		})
@@ -48,11 +56,13 @@ func TestAppend(t *testing.T) {
 
 func TestAppendErrors(t *testing.T) {
 	fsys := afero.NewMemMapFs()
-	require.NoError(t, afero.WriteFile(fsys, "/f", []byte("a\n"), 0o644))
+	path := testPath(t)
+	require.NoError(t, afero.WriteFile(fsys, path, []byte("a\n"), 0o644))
+	have, missing := strconv.Quote(path), strconv.Quote(path+"-missing")
 	for args, want := range map[string]string{
-		`path = "/missing", line = "b"`:           "does not exist",
-		`path = "/f", line = "b\nc"`:              "single line",
-		`path = "/f", line = "b", before = "zzz"`: "to add it before",
+		`path = ` + missing + `, line = "b"`:              "does not exist",
+		`path = ` + have + `, line = "b\nc"`:              "single line",
+		`path = ` + have + `, line = "b", before = "zzz"`: "to add it before",
 	} {
 		_, err := run(t, fsys, `append(label = "x", `+args+`)`)
 		assert.ErrorContains(t, err, want, args)
