@@ -77,6 +77,7 @@ its arguments, return value and tested examples:
 - Manage the machine with [download](docs/functions/download.md),
   [s3_download](docs/functions/s3_download.md),
   [exec](docs/functions/exec.md), [file](docs/functions/file.md),
+  [append](docs/functions/append.md),
   [extract](docs/functions/extract.md), [template](docs/functions/template.md) and
   [install_mac_pkg](docs/functions/install_mac_pkg.md).
 - Describe the machine with [platform](docs/functions/platform.md),

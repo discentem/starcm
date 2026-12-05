@@ -16,6 +16,7 @@ import (
 	"strings"
 	"testing"
 
+	starcmappend "github.com/discentem/starcm/functions/appendline"
 	"github.com/discentem/starcm/functions/base"
 	starcmchecksum "github.com/discentem/starcm/functions/checksum"
 	starcmdate "github.com/discentem/starcm/functions/date"
@@ -60,6 +61,8 @@ var cases = []argCase{
 	{"write", `write(label = "x", str = "hello")`, `write("hello", label = "x")`},
 	{"file", `file(label = "x", path = here("out.txt"), content = "hi")`, `file(here("out.txt"), content = "hi", label = "x")`},
 	{"file/copy", `file(label = "x", path = here("copy.txt"), source = here("in.txt"))`, `file(here("copy.txt"), source = here("in.txt"), label = "x")`},
+	{"append/1-positional", `append(label = "x", path = here("in.txt"), line = "b")`, `append(here("in.txt"), line = "b", label = "x")`},
+	{"append/2-positional", `append(label = "x", path = here("in.txt"), line = "b")`, `append(here("in.txt"), "b", label = "x")`},
 	{"extract/1-positional", `extract(label = "x", archive = here("a.zip"), dest = here("out"))`, `extract(here("a.zip"), dest = here("out"), label = "x")`},
 	{"extract/2-positional", `extract(label = "x", archive = here("a.zip"), dest = here("out"))`, `extract(here("a.zip"), here("out"), label = "x")`},
 	{"exec/1-positional", `exec(label = "x", cmd = ` + echoCmd + `, args = ` + echoArgs + `)`, `exec(` + echoCmd + `, args = ` + echoArgs + `, label = "x")`},
@@ -105,6 +108,7 @@ func predeclared(ctx context.Context, out *bytes.Buffer) starlark.StringDict {
 		"file":         starcmfile.New(ctx, fsys),
 		"extract":      starcmextract.New(ctx),
 		"exec":         starcmshell.New(ctx, &shelllib.RealExecutor{}),
+		"append":       starcmappend.New(ctx, fsys),
 		"template":     starcmtemplate.New(ctx, fsys),
 		"load_dynamic": loading.New(ctx),
 	}

@@ -29,7 +29,7 @@ $ cp -R "$TESTDIR/../examples/common_functionality/." "$TMPDIR" && cd "$TMPDIR" 
 | [only_if](#only_if-and-not_if) | bool | `True` | Run only when this is true. |
 | [not_if](#only_if-and-not_if) | bool | `False` | Skip when this is true. |
 | [timeout](#timeout) | string | none | Give up after this [duration](https://pkg.go.dev/time#ParseDuration), e.g. `"30s"` or `"5m"`. |
-| [what_if](#what_if) | bool | `False` | Show what would change without changing it. Only [template](functions/template.md) supports it. |
+| [what_if](#what_if) | bool | `False` | Show what would change without changing it. Supported by [template](functions/template.md), [file](functions/file.md#preview-a-change), [append](functions/append.md) and the `install_*` functions. |
 
 Arguments apply only to the call they're passed to; nothing carries over to
 later calls.
@@ -138,10 +138,12 @@ Error in file: file(label="relative"): path: "out.txt" is not an absolute path: 
 
 ### what_if
 
-With `what_if = True`, [template](functions/template.md) renders and
-reports `changed` as if it had written the file, but writes nothing.
-Other functions accept `what_if` and ignore it, so don't rely on it for a
-dry run of a whole configuration.
+With `what_if = True`, [template](functions/template.md),
+[file](functions/file.md#preview-a-change) and [append](functions/append.md)
+report `changed` as if they had made their change, but write nothing. The
+`install_*` functions report what they would install. Other functions, such as
+[exec](functions/exec.md), accept `what_if` and ignore it, so don't rely on it
+for a dry run of a whole configuration.
 
 ```python
 # examples/common_functionality/what_if.star

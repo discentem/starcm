@@ -9,6 +9,7 @@ go_test(
         "//functions/date",
         "//functions/dynamic_loading",
         "//functions/extract",
+        "//functions/appendline",
         "//functions/file",
         "//functions/here",
         "//functions/inspect",

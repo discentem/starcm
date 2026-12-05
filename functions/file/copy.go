@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/discentem/starcm/functions/base"
+	"github.com/discentem/starcm/libraries/diffutils"
 	"github.com/discentem/starcm/libraries/fileutils"
 	"github.com/discentem/starcm/libraries/macsig"
 	starcmsha256 "github.com/discentem/starcm/libraries/sha256"
@@ -71,12 +72,20 @@ func (a *fileAction) runCopy(inst *base.FunctionInstance, dst string) (*base.Res
 	}
 
 	dir := filepath.Dir(dst)
+	// The copy is staged next to dst. Under what_if nothing is made there, so
+	// it goes to the temporary directory instead.
+	stageIn := dir
+	if inst.WhatIf {
+		stageIn = ""
+	}
 	if _, err := os.Stat(dir); errors.Is(err, os.ErrNotExist) {
 		if !createDirs {
 			return nil, fmt.Errorf("directory %q does not exist and create_dirs is false", dir)
 		}
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return nil, fmt.Errorf("failed to create directories %q: %w", dir, err)
+		if !inst.WhatIf {
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				return nil, fmt.Errorf("failed to create directories %q: %w", dir, err)
+			}
 		}
 	} else if err != nil {
 		return nil, fmt.Errorf("failed to stat directory %q: %w", dir, err)
@@ -84,7 +93,7 @@ func (a *fileAction) runCopy(inst *base.FunctionInstance, dst string) (*base.Res
 
 	// MkdirTemp creates the directory 0700, so only this user can touch the
 	// copy. It's next to dst so the rename below stays on one filesystem.
-	tmp, err := os.MkdirTemp(dir, ".starcm-file-")
+	tmp, err := os.MkdirTemp(stageIn, ".starcm-file-")
 	if err != nil {
 		return nil, fail("%v", err)
 	}
@@ -117,12 +126,16 @@ func (a *fileAction) runCopy(inst *base.FunctionInstance, dst string) (*base.Res
 		value = starlarkstruct.FromStringDict(starlark.String("mac_signature"), fields)
 	}
 
+	modeNote := ""
 	if info, err := os.Lstat(dst); err == nil {
 		if info.IsDir() {
 			return nil, fmt.Errorf("%q is a directory, not a file", dst)
 		}
 		// Windows only keeps a read-only bit, so mode can't be compared there.
 		sameMode := a.goos == "windows" || info.Mode().Perm() == mode
+		if !sameMode {
+			modeNote = fmt.Sprintf("mode %#o -> %#o", info.Mode().Perm(), mode)
+		}
 		if info.Mode().IsRegular() && sameMode {
 			if have, err := starcmsha256.File(afero.NewOsFs(), dst); err == nil && have == sum {
 				msg := fmt.Sprintf("file %q already matches %q", dst, src)
@@ -133,12 +146,45 @@ func (a *fileAction) runCopy(inst *base.FunctionInstance, dst string) (*base.Res
 		return nil, fmt.Errorf("failed to stat file %q: %w", dst, err)
 	}
 
+	// Read before the rename replaces dst.
+	diff, err := copyDiff(dst, staged)
+	if err != nil {
+		return nil, fail("%v", err)
+	}
+	if inst.WhatIf {
+		r := changed(label, fmt.Sprintf("would copy %q to %q", src, dst), modeNote, diff)
+		r.Return = value
+		return r, nil
+	}
+
 	if err := os.Chmod(staged, mode); err != nil {
 		return nil, fail("%v", err)
 	}
 	if err := os.Rename(staged, dst); err != nil {
 		return nil, fail("%v", err)
 	}
-	msg := fmt.Sprintf("copied %q to %q", src, dst)
-	return &base.Result{Label: label, Success: true, Changed: true, Message: &msg, Return: value}, nil
+	r := changed(label, fmt.Sprintf("copied %q to %q", src, dst), modeNote, diff)
+	r.Return = value
+	return r, nil
+}
+
+// copyDiff is the diff from dst, which reads as empty if it doesn't exist, to
+// staged. Files too large to compare aren't read at all.
+func copyDiff(dst, staged string) (string, error) {
+	var content [2][]byte
+	for i, path := range []string{dst, staged} {
+		info, err := os.Stat(path)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		} else if err != nil {
+			return "", err
+		}
+		if info.Size() > diffutils.MaxUnified {
+			return "", nil
+		}
+		if content[i], err = os.ReadFile(path); err != nil {
+			return "", err
+		}
+	}
+	return diffutils.Unified(content[0], content[1]), nil
 }

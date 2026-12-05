@@ -6,10 +6,13 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 
 	"github.com/discentem/starcm/functions/base"
 	"github.com/discentem/starcm/libraries/diffutils"
+	"github.com/discentem/starcm/libraries/logging"
 	shelllib "github.com/discentem/starcm/libraries/shell"
+	"github.com/google/deck"
 	"github.com/spf13/afero"
 )
 
@@ -40,7 +43,7 @@ func (a *fileAction) Execute(inst *base.FunctionInstance) (*base.Result, error) 
 		action = "create"
 	}
 	if action == "delete" {
-		return a.runDelete(inst.Label, filePath)
+		return a.runDelete(inst.Label, filePath, inst.WhatIf)
 	}
 	if inst.Given("source") {
 		return a.runCopy(inst, filePath)
@@ -52,15 +55,17 @@ func (a *fileAction) Execute(inst *base.FunctionInstance) (*base.Result, error) 
 	}
 
 	content, _ := base.Get[string](inst, "content")
-	mode, given := base.Get[int64](inst, "mode")
-	if !given {
+	mode, modeGiven := base.Get[int64](inst, "mode")
+	if !modeGiven {
 		mode = 0644
 	}
 	createDirs, _ := base.Get[bool](inst, "create_dirs")
-	return a.runCreate(inst.Label, filePath, content, mode, createDirs)
+	return a.runCreate(inst.Label, filePath, content, os.FileMode(mode).Perm(), modeGiven, createDirs, inst.WhatIf)
 }
 
-func (a *fileAction) runCreate(label, filePath, content string, mode int64, createDirs bool) (*base.Result, error) {
+// runCreate makes filePath hold content. mode is enforced when modeGiven;
+// otherwise it's only what a new file is created with.
+func (a *fileAction) runCreate(label, filePath, content string, mode os.FileMode, modeGiven, createDirs, whatIf bool) (*base.Result, error) {
 	// Ensure directory exists
 	dir := filepath.Dir(filePath)
 	dirExists := true
@@ -78,14 +83,17 @@ func (a *fileAction) runCreate(label, filePath, content string, mode int64, crea
 			return nil, fmt.Errorf("directory %q does not exist and create_dirs is false", dir)
 		}
 		// Create intermediate directories
-		if err := a.fsys.MkdirAll(dir, 0755); err != nil {
-			return nil, fmt.Errorf("failed to create directories %q: %w", dir, err)
+		if !whatIf {
+			if err := a.fsys.MkdirAll(dir, 0755); err != nil {
+				return nil, fmt.Errorf("failed to create directories %q: %w", dir, err)
+			}
 		}
 	}
 
 	// Check if file exists with correct content
 	fileExists := false
 	var existingContent []byte
+	var existingMode os.FileMode
 	if info, err := a.fsys.Stat(filePath); err == nil {
 		fileExists = true
 		if info.IsDir() {
@@ -97,22 +105,56 @@ func (a *fileAction) runCreate(label, filePath, content string, mode int64, crea
 			return nil, fmt.Errorf("failed to read file %q: %w", filePath, err)
 		}
 		existingContent = data
+		existingMode = info.Mode().Perm()
 	} else if !os.IsNotExist(err) {
 		return nil, fmt.Errorf("failed to stat file %q: %w", filePath, err)
 	}
 
-	// If file exists with same content, nothing to do
-	if fileExists && string(existingContent) == content {
-		return &base.Result{
-			Label:   label,
-			Message: func() *string { s := fmt.Sprintf("file %q already exists with correct content", filePath); return &s }(),
-			Success: true,
-			Changed: false,
-		}, nil
+	// Windows only keeps a read-only bit, so mode can't be compared there.
+	enforce := modeGiven && a.goos != "windows"
+	sameContent := fileExists && string(existingContent) == content
+	wrongMode := enforce && fileExists && existingMode != mode
+
+	if sameContent && !wrongMode {
+		msg := fmt.Sprintf("file %q already exists with correct content", filePath)
+		return &base.Result{Label: label, Success: true, Message: &msg}, nil
+	}
+
+	modeNote := ""
+	if wrongMode {
+		modeNote = fmt.Sprintf("mode %#o -> %#o", existingMode, mode)
+	}
+
+	if sameContent {
+		msg := fmt.Sprintf("changed mode of file %q", filePath)
+		if whatIf {
+			msg = fmt.Sprintf("would change mode of file %q", filePath)
+		} else if err := a.fsys.Chmod(filePath, mode); err != nil {
+			return nil, fmt.Errorf("failed to change mode of %q: %w", filePath, err)
+		}
+		return changed(label, msg, modeNote, ""), nil
+	}
+
+	diff := diffutils.Unified(existingContent, []byte(content))
+	if whatIf {
+		verb := "create"
+		if fileExists {
+			verb = "update"
+		}
+		return changed(label, fmt.Sprintf("would %s file %q", verb, filePath), modeNote, diff), nil
+	}
+
+	// Set the mode before writing, so new content is never readable under
+	// looser permissions than asked for. The owner's write bit stays on
+	// until the content is in.
+	if enforce && fileExists {
+		if err := a.fsys.Chmod(filePath, mode|0o200); err != nil {
+			return nil, fmt.Errorf("failed to change mode of %q: %w", filePath, err)
+		}
 	}
 
 	// Write file
-	f, err := a.fsys.OpenFile(filePath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, os.FileMode(mode))
+	f, err := a.fsys.OpenFile(filePath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, mode|0o200)
 	if err != nil {
 		return nil, fmt.Errorf("failed to open file %q for writing: %w", filePath, err)
 	}
@@ -131,35 +173,44 @@ func (a *fileAction) runCreate(label, filePath, content string, mode int64, crea
 		return nil, fmt.Errorf("failed to sync file %q: %w", filePath, err)
 	}
 
-	// Generate diff if file existed before
-	diff := ""
-	if fileExists {
-		diff = diffutils.GitDiff(string(existingContent), content)
+	// Also undoes the umask on a new file. A new file without mode keeps what
+	// it was created with, apart from the write bit added above.
+	if enforce || (!fileExists && mode&0o200 == 0) {
+		if err := a.fsys.Chmod(filePath, mode); err != nil {
+			return nil, fmt.Errorf("failed to change mode of %q: %w", filePath, err)
+		}
 	}
 
-	return &base.Result{
-		Label:   label,
-		Message: func() *string { s := fmt.Sprintf("created file %q", filePath); return &s }(),
-		Success: true,
-		Changed: true,
-		Diff:    &diff,
-	}, nil
+	return changed(label, fmt.Sprintf("created file %q", filePath), modeNote, diff), nil
 }
 
-func (a *fileAction) runDelete(label, filePath string) (*base.Result, error) {
+// changed is the result of a call that changed something, or under what_if
+// would have. It logs msg with whatever else changed, so every run shows its
+// diffs without the configuration having to print them.
+func changed(label, msg, modeNote, diff string) *base.Result {
+	text := msg
+	if modeNote != "" {
+		text += "\n" + modeNote
+	}
+	if diff != "" {
+		text += "\n" + strings.TrimSuffix(diff, "\n")
+	}
+	logging.Log(label, deck.V(1), "info", "%s", text)
+	return &base.Result{Label: label, Success: true, Changed: true, Message: &msg, Diff: &diff}
+}
+
+func (a *fileAction) runDelete(label, filePath string, whatIf bool) (*base.Result, error) {
 	// Check if file exists and delete it
 	_, err := a.fsys.Stat(filePath)
 	if err == nil {
+		if whatIf {
+			return changed(label, fmt.Sprintf("would delete file %q", filePath), "", ""), nil
+		}
 		// File exists, delete it
 		if err := a.fsys.Remove(filePath); err != nil {
 			return nil, fmt.Errorf("failed to delete file %q: %w", filePath, err)
 		}
-		return &base.Result{
-			Label:   label,
-			Message: func() *string { s := fmt.Sprintf("deleted file %q", filePath); return &s }(),
-			Success: true,
-			Changed: true,
-		}, nil
+		return changed(label, fmt.Sprintf("deleted file %q", filePath), "", ""), nil
 	}
 
 	if !os.IsNotExist(err) {
